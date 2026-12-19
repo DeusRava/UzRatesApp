@@ -1,9 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import {useRates, NoRates} from '../RatesContext';
+import React, { useState } from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity, TextInput,
-  ScrollView, ActivityIndicator, Modal, FlatList, Image,
+  ScrollView, Modal, FlatList,
 } from 'react-native';
-import { fetchRates, Rate, getFlagUrl, convert, formatNumber } from '../utils/api';
+import { Rate, flag, convert, formatNumber, unitRate, parseAmount, inputNumber } from '../utils/api';
 import { COLORS, SPACING, RADIUS } from '../utils/theme';
 
 const QUICK_AMOUNTS = [100, 500, 1000, 5000, 10000, 100000];
@@ -11,11 +12,11 @@ const QUICK_AMOUNTS = [100, 500, 1000, 5000, 10000, 100000];
 function CurrencyPicker({
   visible, rates, onSelect, onClose, excludeCode,
 }: {
-  visible: boolean; rates: Rate[]; onSelect: (r: Rate | 'UZS') => void;
+  visible: boolean; rates: Rate[]; onSelect: (code: string) => void;
   onClose: () => void; excludeCode: string;
 }) {
   const [search, setSearch] = useState('');
-  const allList: Array<Rate | { code: string; nameRu: string; rate: number; diff: number; nominal: number; name: string; date: string }> = [
+  const allList: Rate[] = [
     { code: 'UZS', nameRu: 'Узбекский сум', rate: 1, diff: 0, nominal: 1, name: 'Uzbekistani Sum', date: '' },
     ...rates,
   ];
@@ -24,7 +25,7 @@ function CurrencyPicker({
     : allList;
 
   return (
-    <Modal visible={visible} animationType="slide" transparent>
+    <Modal onRequestClose={onClose} visible={visible} animationType="slide" transparent>
       <View style={styles.pickerOverlay}>
         <TouchableOpacity style={styles.pickerBackdrop} onPress={onClose} />
         <View style={styles.pickerSheet}>
@@ -42,20 +43,16 @@ function CurrencyPicker({
           </View>
           <FlatList
             data={filtered}
+            ListEmptyComponent={<Text style={styles.pickerName}>Валюты не найдены</Text>}
             keyExtractor={r => r.code}
             renderItem={({ item }) => {
-              const flagUrl = getFlagUrl(item.code);
               const isSelected = item.code === excludeCode;
               return (
                 <TouchableOpacity
                   style={[styles.pickerItem, isSelected && styles.pickerItemSelected]}
-                  onPress={() => { onSelect(item.code === 'UZS' ? 'UZS' : item as Rate); onClose(); setSearch(''); }}
+                  onPress={() => { onSelect(item.code); onClose(); setSearch(''); }}
                 >
-                  {flagUrl ? (
-                    <Image source={{ uri: flagUrl }} style={styles.pickerFlag} resizeMode="cover" />
-                  ) : (
-                    <View style={[styles.pickerFlag, {backgroundColor:'#1E293B',alignItems:'center',justifyContent:'center',borderRadius:4}]}><Text style={{color:'#94A3B8',fontSize:8,fontWeight:'700'}}>{item.code.slice(0,2)}</Text></View>
-                  )}
+                  <Text style={styles.pickerFlag} allowFontScaling={false}>{flag(item.code)}</Text>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.pickerCode}>{item.code}</Text>
                     <Text style={styles.pickerName} numberOfLines={1}>{item.nameRu}</Text>
@@ -73,31 +70,20 @@ function CurrencyPicker({
 }
 
 export default function ConverterScreen() {
-  const [rates, setRates] = useState<Rate[]>([]);
-  const [loading, setLoading] = useState(true);
+  const {rates, message, cached} = useRates();
   const [fromCode, setFromCode] = useState('USD');
   const [toCode, setToCode] = useState('UZS');
   const [amount, setAmount] = useState('1');
-  const [result, setResult] = useState('');
   const [showFrom, setShowFrom] = useState(false);
   const [showTo, setShowTo] = useState(false);
 
-  useEffect(() => {
-    fetchRates().then(data => { setRates(data); setLoading(false); });
-  }, []);
-
-  useEffect(() => {
-    if (!rates.length || !amount) { setResult(''); return; }
-    const num = parseFloat(amount.replace(',', '.'));
-    if (isNaN(num)) { setResult(''); return; }
-    const res = convert(rates, fromCode, toCode, num);
-    setResult(formatNumber(res));
-  }, [rates, fromCode, toCode, amount]);
+  const value = parseAmount(amount);
+  const result = value === null ? null : convert(rates, fromCode, toCode, value);
 
   const swap = () => {
     setFromCode(toCode);
     setToCode(fromCode);
-    setAmount(result.replace(/\s/g, ''));
+    if (result !== null) setAmount(inputNumber(result));
   };
 
 
@@ -110,14 +96,7 @@ export default function ConverterScreen() {
     return rates.find(r => r.code === code);
   };
 
-  if (loading) {
-    return (
-      <View style={styles.center}>
-        <ActivityIndicator size="large" color={COLORS.accent} />
-        <Text style={styles.loadingText}>Загрузка...</Text>
-      </View>
-    );
-  }
+  if (!rates.length) return <NoRates/>;
 
   const fromRate = getRate(fromCode);
   const toRate = getRate(toCode);
@@ -125,17 +104,14 @@ export default function ConverterScreen() {
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <Text style={styles.title}>🔄 Конвертер</Text>
-      <Text style={styles.subtitle}>Курс ЦБ Узбекистана</Text>
+      <Text style={styles.subtitle}>Курс ЦБ Узбекистана · {rates[0].date}{cached ? ' · Из кэша' : ''}</Text>
+      {!!message && <Text style={styles.blockLabel}>{message}</Text>}
 
       {/* FROM */}
       <View style={styles.block}>
         <Text style={styles.blockLabel}>Из</Text>
         <TouchableOpacity style={styles.currencySelector} onPress={() => setShowFrom(true)}>
-          {getFlagUrl(fromCode) ? (
-            <Image source={{ uri: getFlagUrl(fromCode)! }} style={styles.selectorFlag} resizeMode="cover" />
-          ) : (
-            <View style={[styles.selectorFlag, {backgroundColor:'#1E293B',alignItems:'center',justifyContent:'center',borderRadius:4}]}><Text style={{color:'#94A3B8',fontSize:10,fontWeight:'700'}}>{fromCode.slice(0,2)}</Text></View>
-          )}
+          <Text style={styles.selectorFlag} allowFontScaling={false}>{flag(fromCode)}</Text>
           <View style={{ flex: 1 }}>
             <Text style={styles.selectorCode}>{fromCode}</Text>
             <Text style={styles.selectorName} numberOfLines={1}>{getName(fromCode)}</Text>
@@ -151,9 +127,10 @@ export default function ConverterScreen() {
           placeholderTextColor={COLORS.textMuted}
           selectionColor={COLORS.accent}
         />
+        {!!amount && result === null && <Text style={styles.rateHint}>{value === null ? 'Введите неотрицательное число до 15 значащих цифр' : 'Курс недоступен или сумма слишком велика'}</Text>}
         {fromRate && (
           <Text style={styles.rateHint}>
-            1 {fromCode} = {fromRate.rate.toLocaleString('ru-RU', { maximumFractionDigits: 2 })} сум
+            1 {fromCode} = {formatNumber(unitRate(fromRate))} сум
           </Text>
         )}
       </View>
@@ -168,11 +145,7 @@ export default function ConverterScreen() {
       <View style={styles.block}>
         <Text style={styles.blockLabel}>В</Text>
         <TouchableOpacity style={styles.currencySelector} onPress={() => setShowTo(true)}>
-          {getFlagUrl(toCode) ? (
-            <Image source={{ uri: getFlagUrl(toCode)! }} style={styles.selectorFlag} resizeMode="cover" />
-          ) : (
-            <View style={[styles.selectorFlag, {backgroundColor:'#1E293B',alignItems:'center',justifyContent:'center',borderRadius:4}]}><Text style={{color:'#94A3B8',fontSize:10,fontWeight:'700'}}>{toCode.slice(0,2)}</Text></View>
-          )}
+          <Text style={styles.selectorFlag} allowFontScaling={false}>{flag(toCode)}</Text>
           <View style={{ flex: 1 }}>
             <Text style={styles.selectorCode}>{toCode}</Text>
             <Text style={styles.selectorName} numberOfLines={1}>{getName(toCode)}</Text>
@@ -180,12 +153,12 @@ export default function ConverterScreen() {
           <Text style={styles.chevron}>›</Text>
         </TouchableOpacity>
         <View style={styles.resultBox}>
-          <Text style={styles.resultValue}>{result || '—'}</Text>
+          <Text style={styles.resultValue}>{formatNumber(result)}</Text>
           <Text style={styles.resultCode}>{toCode}</Text>
         </View>
         {toRate && (
           <Text style={styles.rateHint}>
-            1 {toCode} = {toRate.rate.toLocaleString('ru-RU', { maximumFractionDigits: 2 })} сум
+            1 {toCode} = {formatNumber(unitRate(toRate))} сум
           </Text>
         )}
       </View>
@@ -215,12 +188,12 @@ export default function ConverterScreen() {
 
       <CurrencyPicker
         visible={showFrom} rates={rates} excludeCode={fromCode}
-        onSelect={r => setFromCode(typeof r === 'string' ? r : r.code)}
+        onSelect={setFromCode}
         onClose={() => setShowFrom(false)}
       />
       <CurrencyPicker
         visible={showTo} rates={rates} excludeCode={toCode}
-        onSelect={r => setToCode(typeof r === 'string' ? r : r.code)}
+        onSelect={setToCode}
         onClose={() => setShowTo(false)}
       />
     </ScrollView>
@@ -230,8 +203,6 @@ export default function ConverterScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.bg },
   content: { padding: SPACING.md, paddingBottom: 100 },
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: COLORS.bg },
-  loadingText: { color: COLORS.textSecondary, marginTop: 12 },
 
   title: { color: COLORS.text, fontSize: 24, fontWeight: '800', letterSpacing: -0.5, marginTop: SPACING.lg },
   subtitle: { color: COLORS.textMuted, fontSize: 13, marginBottom: SPACING.lg },
@@ -244,7 +215,7 @@ const styles = StyleSheet.create({
   blockLabel: { color: COLORS.textMuted, fontSize: 12, fontWeight: '600', letterSpacing: 1, textTransform: 'uppercase', marginBottom: 10 },
 
   currencySelector: { flexDirection: 'row', alignItems: 'center', marginBottom: 12 },
-  selectorFlag: { width: 44, height: 30, marginRight: 12, borderRadius: 6 },
+  selectorFlag: { color: COLORS.textSecondary, width: 44, fontSize: 22, textAlign: 'center', marginRight: 12, borderRadius: 6 },
   selectorCode: { color: COLORS.text, fontSize: 18, fontWeight: '800' },
   selectorName: { color: COLORS.textMuted, fontSize: 12, marginTop: 1 },
   chevron: { color: COLORS.accent, fontSize: 22, fontWeight: '700' },
@@ -306,7 +277,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1, borderBottomColor: COLORS.border,
   },
   pickerItemSelected: { opacity: 0.5 },
-  pickerFlag: { width: 36, height: 24, marginRight: 12, borderRadius: 4 },
+  pickerFlag: { color: COLORS.textSecondary, width: 36, fontSize: 18, textAlign: 'center', marginRight: 12, borderRadius: 4 },
   pickerCode: { color: COLORS.text, fontWeight: '700', fontSize: 15 },
   pickerName: { color: COLORS.textMuted, fontSize: 12 },
   pickerCheck: { color: COLORS.accent, fontSize: 18 },

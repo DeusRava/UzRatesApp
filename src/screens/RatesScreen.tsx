@@ -1,13 +1,13 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import {useRates, NoRates} from '../RatesContext';
+import React, { useState } from 'react';
 import {
   View, Text, StyleSheet, FlatList, TouchableOpacity,
-  RefreshControl, ActivityIndicator, StatusBar, TextInput, Image,
+  RefreshControl, StatusBar, TextInput,
 } from 'react-native';
-import { fetchRates, Rate, getFlagUrl, MAIN_CURRENCIES, getCacheAge } from '../utils/api';
+import { Rate, flag, MAIN_CURRENCIES, formatNumber } from '../utils/api';
 import { COLORS, SPACING, RADIUS } from '../utils/theme';
 
 function RateCard({ item, onPress }: { item: Rate; onPress: (r: Rate) => void }) {
-  const flagUrl = getFlagUrl(item.code);
   const isUp = item.diff > 0;
   const isDown = item.diff < 0;
   const diffColor = isUp ? COLORS.green : isDown ? COLORS.red : COLORS.textMuted;
@@ -17,20 +17,16 @@ function RateCard({ item, onPress }: { item: Rate; onPress: (r: Rate) => void })
   return (
     <TouchableOpacity style={styles.card} onPress={() => onPress(item)} activeOpacity={0.7}>
       <View style={styles.cardLeft}>
-        {flagUrl ? (
-          <Image source={{ uri: flagUrl }} style={styles.cardFlag} resizeMode="cover" />
-        ) : (
-          <View style={[styles.cardFlag, styles.cardFlagFallback]}><Text style={styles.cardFlagText}>{item.code.slice(0,2)}</Text></View>
-        )}
+        <Text style={styles.cardFlag} allowFontScaling={false}>{flag(item.code)}</Text>
         <View>
           <Text style={styles.cardCode}>{nominal}{item.code}</Text>
           <Text style={styles.cardName} numberOfLines={1}>{item.nameRu}</Text>
         </View>
       </View>
       <View style={styles.cardRight}>
-        <Text style={styles.cardRate}>{item.rate.toLocaleString('ru-RU', { maximumFractionDigits: 2 })}</Text>
+        <Text style={styles.cardRate}>{formatNumber(item.rate)}</Text>
         <Text style={[styles.cardDiff, { color: diffColor }]}>
-          {isUp ? '▲' : isDown ? '▼' : '—'} {diffSign}{Math.abs(item.diff).toFixed(2)}
+          {isUp ? '▲' : isDown ? '▼' : '—'} {diffSign}{formatNumber(item.diff)}
         </Text>
       </View>
     </TouchableOpacity>
@@ -38,7 +34,6 @@ function RateCard({ item, onPress }: { item: Rate; onPress: (r: Rate) => void })
 }
 
 function DetailModal({ rate, onClose }: { rate: Rate; onClose: () => void }) {
-  const flagUrl = getFlagUrl(rate.code);
   const isUp = rate.diff > 0;
   const isDown = rate.diff < 0;
   const diffColor = isUp ? COLORS.green : isDown ? COLORS.red : COLORS.textMuted;
@@ -47,28 +42,24 @@ function DetailModal({ rate, onClose }: { rate: Rate; onClose: () => void }) {
     <View style={styles.modalOverlay}>
       <TouchableOpacity style={styles.modalBackdrop} onPress={onClose} />
       <View style={styles.modalCard}>
-        {flagUrl ? (
-          <Image source={{ uri: flagUrl }} style={styles.modalFlag} resizeMode="cover" />
-        ) : (
-          <View style={[styles.modalFlag, styles.modalFlagFallback]}><Text style={{color:'#94A3B8',fontSize:20,fontWeight:'700'}}>{rate.code.slice(0,2)}</Text></View>
-        )}
+        <Text style={styles.modalFlag} allowFontScaling={false}>{flag(rate.code)}</Text>
         <Text style={styles.modalCode}>{rate.code}</Text>
         <Text style={styles.modalName}>{rate.nameRu}</Text>
         <View style={styles.modalDivider} />
         <View style={styles.modalRow}>
           <Text style={styles.modalLabel}>Курс</Text>
-          <Text style={styles.modalValue}>{rate.rate.toLocaleString('ru-RU', { maximumFractionDigits: 2 })} сум</Text>
+          <Text style={styles.modalValue}>{formatNumber(rate.rate)} сум</Text>
         </View>
         {rate.nominal > 1 && (
           <View style={styles.modalRow}>
-            <Text style={styles.modalLabel}>За единиц</Text>
+            <Text style={styles.modalLabel}>Номинал</Text>
             <Text style={styles.modalValue}>{rate.nominal}</Text>
           </View>
         )}
         <View style={styles.modalRow}>
           <Text style={styles.modalLabel}>Изменение</Text>
           <Text style={[styles.modalValue, { color: diffColor }]}>
-            {isUp ? '+' : ''}{rate.diff.toFixed(2)} сум
+            {isUp ? '+' : ''}{formatNumber(rate.diff)} сум
           </Text>
         </View>
         <View style={styles.modalRow}>
@@ -84,57 +75,17 @@ function DetailModal({ rate, onClose }: { rate: Rate; onClose: () => void }) {
 }
 
 export default function RatesScreen() {
-  const [rates, setRates] = useState<Rate[]>([]);
-  const [filtered, setFiltered] = useState<Rate[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
+  const {rates, refreshing, refresh, cached, message} = useRates();
   const [search, setSearch] = useState('');
   const [showAll, setShowAll] = useState(false);
-  const [selected, setSelected] = useState<Rate | null>(null);
-  const [cacheAge, setCacheAge] = useState<string>('');
-  const [error, setError] = useState('');
+  const [code, setCode] = useState('');
+  const selected = rates.find(r => r.code === code);
+  const q = search.trim().toUpperCase();
+  const filtered = rates.filter(r => q
+    ? r.code.includes(q) || r.nameRu.toUpperCase().includes(q)
+    : showAll || MAIN_CURRENCIES.includes(r.code));
 
-  const load = useCallback(async (force = false) => {
-    try {
-      setError('');
-      const data = await fetchRates(force);
-      setRates(data);
-      const age = await getCacheAge();
-      if (age !== null) {
-        const mins = Math.floor(age / 60000);
-        const hrs = Math.floor(mins / 60);
-        setCacheAge(hrs > 0 ? `обновлено ${hrs}ч назад` : mins > 0 ? `обновлено ${mins}мин назад` : 'только что обновлено');
-      }
-    } catch (e) {
-      setError('Нет соединения. Показаны кэшированные данные.');
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, []);
-
-  useEffect(() => { load(); }, [load]);
-
-  useEffect(() => {
-    let list = showAll ? rates : rates.filter(r => MAIN_CURRENCIES.includes(r.code));
-    if (search.trim()) {
-      const q = search.toUpperCase();
-      list = rates.filter(r => r.code.includes(q) || r.nameRu.toUpperCase().includes(q));
-    }
-    setFiltered(list);
-  }, [rates, search, showAll]);
-
-  const onRefresh = () => { setRefreshing(true); load(true); };
-
-  if (loading) {
-    return (
-      <View style={styles.center}>
-        <ActivityIndicator size="large" color={COLORS.accent} />
-        <Text style={styles.loadingText}>Загрузка курсов...</Text>
-      </View>
-    );
-  }
-
+  if (!rates.length) return <NoRates/>;
   const date = rates[0]?.date || '';
 
   return (
@@ -148,11 +99,11 @@ export default function RatesScreen() {
           <Text style={styles.headerSub}>ЦБ Узбекистана · {date}</Text>
         </View>
         <View style={styles.cacheBadge}>
-          <Text style={styles.cacheText}>{cacheAge}</Text>
+          <Text style={styles.cacheText}>{cached ? 'Из кэша' : 'Из сети'}</Text>
         </View>
       </View>
 
-      {error ? <Text style={styles.errorBanner}>{error}</Text> : null}
+      {message ? <Text style={styles.errorBanner}>{message}</Text> : null}
 
       {/* Search */}
       <View style={styles.searchBox}>
@@ -191,26 +142,25 @@ export default function RatesScreen() {
       )}
 
       {/* Subtitle */}
-      <Text style={styles.subtitle}>1 валюта = X сум</Text>
+      <Text style={styles.subtitle}>Сумов за указанный номинал</Text>
 
       <FlatList
         data={filtered}
+        ListEmptyComponent={<Text style={styles.subtitle}>Валюты не найдены</Text>}
         keyExtractor={item => item.code}
-        renderItem={({ item }) => <RateCard item={item} onPress={setSelected} />}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={COLORS.accent} />}
+        renderItem={({ item }) => <RateCard item={item} onPress={r => setCode(r.code)} />}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={COLORS.accent} />}
         contentContainerStyle={{ paddingBottom: 100 }}
         showsVerticalScrollIndicator={false}
       />
 
-      {selected && <DetailModal rate={selected} onClose={() => setSelected(null)} />}
+      {selected && <DetailModal rate={selected} onClose={() => setCode('')} />}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.bg },
-  center: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: COLORS.bg },
-  loadingText: { color: COLORS.textSecondary, marginTop: 12, fontSize: 14 },
 
   header: {
     flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end',
@@ -261,9 +211,7 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: COLORS.border,
   },
   cardLeft: { flexDirection: 'row', alignItems: 'center', flex: 1 },
-  cardFlag: { width: 36, height: 24, marginRight: 12, borderRadius: 4 },
-  cardFlagFallback: { backgroundColor: '#1E293B', alignItems: 'center', justifyContent: 'center' },
-  cardFlagText: { color: '#94A3B8', fontSize: 9, fontWeight: '700' },
+  cardFlag: { color: COLORS.textSecondary, width: 36, fontSize: 18, textAlign: 'center', marginRight: 12, borderRadius: 4 },
   cardCode: { color: COLORS.text, fontWeight: '700', fontSize: 16 },
   cardName: { color: COLORS.textMuted, fontSize: 12, marginTop: 1, maxWidth: 160 },
   cardRight: { alignItems: 'flex-end' },
@@ -277,8 +225,7 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 24, padding: SPACING.xl, alignItems: 'center',
     borderWidth: 1, borderColor: COLORS.borderLight,
   },
-  modalFlag: { width: 72, height: 48, marginBottom: 12, borderRadius: 8 },
-  modalFlagFallback: { backgroundColor: '#1E293B', alignItems: 'center', justifyContent: 'center' },
+  modalFlag: { color: COLORS.textSecondary, width: 72, fontSize: 36, textAlign: 'center', marginBottom: 12, borderRadius: 8 },
   modalCode: { color: COLORS.text, fontSize: 28, fontWeight: '800' },
   modalName: { color: COLORS.textSecondary, fontSize: 14, marginTop: 4, marginBottom: 16 },
   modalDivider: { width: '100%', height: 1, backgroundColor: COLORS.border, marginBottom: 16 },

@@ -1,46 +1,13 @@
-import React, { useEffect, useState } from 'react';
+import {useRates} from '../RatesContext';
+import React from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity,
-  ScrollView, ActivityIndicator, Alert,
+  ScrollView, ActivityIndicator,
 } from 'react-native';
-import { fetchRates, getCacheAge } from '../utils/api';
 import { COLORS, SPACING, RADIUS } from '../utils/theme';
 
 export default function SettingsScreen() {
-  const [cacheInfo, setCacheInfo] = useState<string>('');
-  const [ratesCount, setRatesCount] = useState(0);
-  const [lastDate, setLastDate] = useState('');
-  const [refreshing, setRefreshing] = useState(false);
-
-  const loadInfo = async () => {
-    try {
-      const data = await fetchRates();
-      setRatesCount(data.length);
-      setLastDate(data[0]?.date || '');
-      const age = await getCacheAge();
-      if (age !== null) {
-        const mins = Math.floor(age / 60000);
-        const hrs = Math.floor(mins / 60);
-        setCacheInfo(hrs > 0 ? `${hrs} ч. ${mins % 60} мин.` : `${mins} мин.`);
-      }
-    } catch (_) {}
-  };
-
-  useEffect(() => { loadInfo(); }, []);
-
-  const forceRefresh = async () => {
-    setRefreshing(true);
-    try {
-      await fetchRates(true);
-      await loadInfo();
-      Alert.alert('✅ Готово', 'Курсы валют обновлены');
-    } catch (_) {
-      Alert.alert('❌ Ошибка', 'Не удалось загрузить данные. Проверьте интернет-соединение.');
-    } finally {
-      setRefreshing(false);
-    }
-  };
-
+  const {rates, savedAt, refreshing, refresh, message} = useRates();
   return (
     <ScrollView style={styles.container} contentContainerStyle={styles.content}>
       <Text style={styles.title}>⚙️ О приложении</Text>
@@ -51,25 +18,25 @@ export default function SettingsScreen() {
         <View style={styles.card}>
           <View style={styles.row}>
             <Text style={styles.rowLabel}>Дата курсов</Text>
-            <Text style={styles.rowValue}>{lastDate || '—'}</Text>
+            <Text style={styles.rowValue}>{rates[0]?.date || '—'}</Text>
           </View>
           <View style={styles.divider} />
           <View style={styles.row}>
-            <Text style={styles.rowLabel}>Возраст кэша</Text>
-            <Text style={styles.rowValue}>{cacheInfo || '—'}</Text>
+            <Text style={styles.rowLabel}>Сохранено</Text>
+            <Text style={styles.rowValue}>{savedAt ? new Date(savedAt).toLocaleString('ru-RU') : '—'}</Text>
           </View>
           <View style={styles.divider} />
           <View style={styles.row}>
             <Text style={styles.rowLabel}>Валют загружено</Text>
-            <Text style={styles.rowValue}>{ratesCount}</Text>
+            <Text style={styles.rowValue}>{rates.length}</Text>
           </View>
           <View style={styles.divider} />
           <View style={styles.row}>
-            <Text style={styles.rowLabel}>Авто-обновление</Text>
-            <Text style={styles.rowValue}>Каждые 24 часа</Text>
+            <Text style={styles.rowLabel}>Запрос курсов</Text>
+            <Text style={styles.rowValue}>При запуске и вручную</Text>
           </View>
         </View>
-        <TouchableOpacity style={styles.refreshBtn} onPress={forceRefresh} disabled={refreshing}>
+        <TouchableOpacity style={styles.refreshBtn} onPress={refresh} disabled={refreshing}>
           {refreshing
             ? <ActivityIndicator color={COLORS.white} />
             : <Text style={styles.refreshText}>🔄 Обновить сейчас</Text>
@@ -77,7 +44,7 @@ export default function SettingsScreen() {
         </TouchableOpacity>
       </View>
 
-      {/* Source */}
+      {!!message && <Text style={styles.rowLabel}>{message}</Text>}
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>ИСТОЧНИК ДАННЫХ</Text>
         <View style={styles.card}>
@@ -93,12 +60,7 @@ export default function SettingsScreen() {
           <View style={styles.divider} />
           <View style={styles.row}>
             <Text style={styles.rowLabel}>API</Text>
-            <Text style={[styles.rowValue, { color: COLORS.textMuted, fontSize: 11 }]}>cbu.uz/json</Text>
-          </View>
-          <View style={styles.divider} />
-          <View style={styles.row}>
-            <Text style={styles.rowLabel}>Обновление</Text>
-            <Text style={styles.rowValue}>Пн–Пт ~17:30 ТШТ</Text>
+            <Text style={[styles.rowValue, { color: COLORS.textMuted, fontSize: 11 }]}>JSON · архив ЦБ</Text>
           </View>
         </View>
       </View>
@@ -109,7 +71,7 @@ export default function SettingsScreen() {
         <View style={styles.card}>
           <View style={styles.row}>
             <Text style={styles.rowLabel}>Версия</Text>
-            <Text style={styles.rowValue}>1.0.0</Text>
+            <Text style={styles.rowValue}>1.1.0</Text>
           </View>
           <View style={styles.divider} />
           <View style={styles.row}>

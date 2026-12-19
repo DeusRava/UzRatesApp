@@ -1,21 +1,23 @@
 {
   "name": "UzRatesApp",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "scripts": {
     "android": "react-native run-android",
-    "start": "react-native start"
+    "start": "react-native start",
+    "test": "node tests/rates.test.cjs",
+    "lint": "eslint App.tsx src index.js",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck && npm run lint && npm test"
   },
   "dependencies": {
     "react": "18.2.0",
     "react-native": "0.73.6",
     "@react-navigation/native": "^6.1.17",
     "@react-navigation/bottom-tabs": "^6.5.20",
-    "@react-navigation/stack": "^6.3.29",
     "react-native-screens": "3.29.0",
     "react-native-safe-area-context": "4.8.2",
-    "@react-native-async-storage/async-storage": "1.21.0",
-    "react-native-reanimated": "3.6.0"
+    "@react-native-async-storage/async-storage": "1.21.0"
   },
   "devDependencies": {
     "@babel/core": "^7.20.0",
@@ -24,6 +26,9 @@
     "@react-native/babel-preset": "0.73.21",
     "@react-native/metro-config": "0.73.5",
     "@react-native/typescript-config": "0.73.1",
-    "typescript": "5.0.4"
+    "typescript": "5.0.4",
+    "@types/react": "18.2.79",
+    "eslint": "9.39.1",
+    "@typescript-eslint/parser": "8.48.1"
   }
 }

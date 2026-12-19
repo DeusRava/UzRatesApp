@@ -1,3 +1,4 @@
+import {RatesProvider} from './src/RatesContext';
 import React from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
@@ -20,37 +21,39 @@ function TabIcon({ emoji, label, focused }: { emoji: string; label: string; focu
 
 export default function App() {
   return (
-    <NavigationContainer>
-      <Tab.Navigator
-        screenOptions={{
-          headerShown: false,
-          tabBarStyle: styles.tabBar,
-          tabBarShowLabel: false,
-        }}
-      >
-        <Tab.Screen
-          name="Rates"
-          component={RatesScreen}
-          options={{
-            tabBarIcon: ({ focused }) => <TabIcon emoji="💱" label="Курсы" focused={focused} />,
+    <RatesProvider>
+      <NavigationContainer>
+        <Tab.Navigator
+          screenOptions={{
+            headerShown: false,
+            tabBarStyle: styles.tabBar,
+            tabBarShowLabel: false,
           }}
-        />
-        <Tab.Screen
-          name="Converter"
-          component={ConverterScreen}
-          options={{
-            tabBarIcon: ({ focused }) => <TabIcon emoji="🔄" label="Конвертер" focused={focused} />,
-          }}
-        />
-        <Tab.Screen
-          name="Settings"
-          component={SettingsScreen}
-          options={{
-            tabBarIcon: ({ focused }) => <TabIcon emoji="⚙️" label="О боте" focused={focused} />,
-          }}
-        />
-      </Tab.Navigator>
-    </NavigationContainer>
+        >
+          <Tab.Screen
+            name="Rates"
+            component={RatesScreen}
+            options={{
+              tabBarIcon: ({ focused }) => <TabIcon emoji="💱" label="Курсы" focused={focused} />,
+            }}
+          />
+          <Tab.Screen
+            name="Converter"
+            component={ConverterScreen}
+            options={{
+              tabBarIcon: ({ focused }) => <TabIcon emoji="🔄" label="Конвертер" focused={focused} />,
+            }}
+          />
+          <Tab.Screen
+            name="Settings"
+            component={SettingsScreen}
+            options={{
+              tabBarIcon: ({ focused }) => <TabIcon emoji="⚙️" label="О приложении" focused={focused} />,
+            }}
+          />
+        </Tab.Navigator>
+      </NavigationContainer>
+    </RatesProvider>
   );
 }
 
@@ -66,7 +69,7 @@ const styles = StyleSheet.create({
   tabItem: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 16,
+    paddingHorizontal: 8,
     paddingVertical: 6,
     borderRadius: RADIUS.md,
     minWidth: 70,
