@@ -1,7 +1,7 @@
-﻿import React, {createContext, useContext, useEffect, useState} from 'react';
+import React, {createContext, useContext, useEffect, useState} from 'react';
 import {Button, Text, ActivityIndicator, View} from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import {readCache, refreshRates, Snapshot} from './utils/api';
+import {restoreRates, refreshRates, Snapshot} from './utils/api';
 import {COLORS} from './utils/theme';
 
 function useRatesState() {
@@ -29,20 +29,15 @@ function useRatesState() {
 
   useEffect(() => {
     async function start() {
-      let initial = snapshot;
-      try {
-        initial = await readCache(AsyncStorage);
-        setSnapshot(initial);
-        setCached(true);
-      } catch {
-        // Missing or corrupt cache must not prevent a network request.
-      }
+      const initial = await restoreRates(AsyncStorage);
+      setSnapshot(initial);
+      setCached(initial.rates.length > 0);
       await load(initial);
     }
     start();
   }, []);
 
-  return {...snapshot, refreshing, refresh: () => load(snapshot), cached, message};
+  return {...snapshot, refreshing, refresh: () => { if (!refreshing) return load(snapshot); }, cached, message};
 }
 
 const RatesContext = createContext<ReturnType<typeof useRatesState> | null>(null);

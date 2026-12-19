@@ -96,3 +96,31 @@ test('older or truncated feed never replaces an existing snapshot', async t => {
   }
   assert.equal(disk.setItem.mock.callCount(),0);
 });
+
+test('offline startup reads both persisted formats before attempting the network', async t => {
+  const {restoreRates} = require('../src/utils/api.ts');
+  const fetch = t.mock.method(globalThis, 'fetch', async () => { throw Error('offline'); });
+  const writes = t.mock.fn();
+  for (const entry of [rates, {rates, savedAt: 1}]) {
+    const storage = {
+      getItem: async key => key === 'cbu_rates_cache' ? JSON.stringify(entry) : '1',
+      setItem: writes,
+    };
+    const callsBeforeRestore = fetch.mock.callCount();
+    const cached = await restoreRates(storage);
+    assert.deepEqual(cached, {rates, savedAt: 1});
+    assert.equal(fetch.mock.callCount(), callsBeforeRestore);
+    await assert.rejects(refreshRates(storage, cached.rates), /offline/);
+    assert.equal(convert(cached.rates, 'IDR', 'UZS', 1), 0.659);
+  }
+  assert.equal(writes.mock.callCount(), 0);
+  assert.deepEqual(await restoreRates({getItem: async () => null}), {rates: [], savedAt: 0});
+});
+
+test('swapping a decimal amount uses the conversion value without display rounding', () => {
+  const original = parseAmount('100,01');
+  const converted = convert(rates, 'USD', 'IDR', original);
+  const returned = convert(rates, 'IDR', 'USD', parseAmount(inputNumber(converted)));
+  assert.ok(Math.abs(returned - original) < 1e-12);
+  assert.equal(convert(rates, 'UZS', 'UZS', 999_999_999_999_999.75), null);
+});

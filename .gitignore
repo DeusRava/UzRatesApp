@@ -7,3 +7,5 @@ local.properties
 .env*
 *.apk
 *.aab
+.cxx/
+.kotlin/

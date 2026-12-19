@@ -1,5 +1,6 @@
 import {RatesProvider} from './src/RatesContext';
 import React from 'react';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { NavigationContainer } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { View, Text, StyleSheet } from 'react-native';
@@ -21,43 +22,48 @@ function TabIcon({ emoji, label, focused }: { emoji: string; label: string; focu
 
 export default function App() {
   return (
-    <RatesProvider>
-      <NavigationContainer>
-        <Tab.Navigator
-          screenOptions={{
-            headerShown: false,
-            tabBarStyle: styles.tabBar,
-            tabBarShowLabel: false,
-          }}
-        >
-          <Tab.Screen
-            name="Rates"
-            component={RatesScreen}
-            options={{
-              tabBarIcon: ({ focused }) => <TabIcon emoji="💱" label="Курсы" focused={focused} />,
-            }}
-          />
-          <Tab.Screen
-            name="Converter"
-            component={ConverterScreen}
-            options={{
-              tabBarIcon: ({ focused }) => <TabIcon emoji="🔄" label="Конвертер" focused={focused} />,
-            }}
-          />
-          <Tab.Screen
-            name="Settings"
-            component={SettingsScreen}
-            options={{
-              tabBarIcon: ({ focused }) => <TabIcon emoji="⚙️" label="О приложении" focused={focused} />,
-            }}
-          />
-        </Tab.Navigator>
-      </NavigationContainer>
-    </RatesProvider>
+    <SafeAreaProvider>
+      <SafeAreaView edges={['top', 'left', 'right']} style={styles.safeArea}>
+        <RatesProvider>
+          <NavigationContainer>
+            <Tab.Navigator
+              screenOptions={{
+                headerShown: false,
+                tabBarStyle: styles.tabBar,
+                tabBarShowLabel: false,
+              }}
+            >
+              <Tab.Screen
+                name="Rates"
+                component={RatesScreen}
+                options={{
+                  tabBarIcon: ({ focused }) => <TabIcon emoji="💱" label="Курсы" focused={focused} />,
+                }}
+              />
+              <Tab.Screen
+                name="Converter"
+                component={ConverterScreen}
+                options={{
+                  tabBarIcon: ({ focused }) => <TabIcon emoji="🔄" label="Конвертер" focused={focused} />,
+                }}
+              />
+              <Tab.Screen
+                name="Settings"
+                component={SettingsScreen}
+                options={{
+                  tabBarIcon: ({ focused }) => <TabIcon emoji="⚙️" label="О приложении" focused={focused} />,
+                }}
+              />
+            </Tab.Navigator>
+          </NavigationContainer>
+        </RatesProvider>
+      </SafeAreaView>
+    </SafeAreaProvider>
   );
 }
 
 const styles = StyleSheet.create({
+  safeArea: { flex: 1, backgroundColor: COLORS.bg },
   tabBar: {
     backgroundColor: COLORS.bgCard,
     borderTopWidth: 1,

@@ -1,4 +1,4 @@
-# UzRates 1.1.0 · Android
+# UzRates 1.2.0 · Android
 
 Бесплатные справочные курсы [ЦБ Узбекистана](https://cbu.uz/ru/arkhiv-kursov-valyut/veb-masteram/), поиск по названию или коду и конвертер через UZS. Курс банка при обмене может отличаться.
 
@@ -8,10 +8,10 @@
 
 ## Локальная сборка
 
-Node 24+ с поддержкой встроенного запуска TypeScript, npm 11, JDK 17, ANDROID_HOME, Android SDK Platform 34, Build Tools 34.0.0 и 33.0.1. Первая сборка скачивает Gradle и Maven-артефакты.
+Node 24.3+ (ветка 24 LTS), npm 11, JDK 17, ANDROID_HOME, Android SDK 37.0, Build Tools 36.0.0 и 37.0.0, NDK 28.2.13676358 и CMake 3.22.1. Приложение нацелено на API 36 и требует Android 7.0 или новее. Первая сборка скачивает Gradle и Maven-артефакты.
 
 ```powershell
-npm.cmd ci --ignore-scripts
+npm.cmd ci --ignore-scripts --strict-peer-deps
 npm.cmd run check
 .\android\gradlew.bat -p android :app:assemblePreview :app:assembleRelease :app:bundleRelease :app:lintRelease --max-workers=3
 ```
@@ -24,3 +24,19 @@ npm.cmd run check
 Для установки preview на тестовое устройство с ADB выполните `adb install -r android/app/build/outputs/apk/preview/app-preview.apk`. При конфликте подписей сохраните данные и используйте отдельный профиль или устройство. Не публикуйте preview.
 
 [Архитектура](ARCHITECTURE.md) · [Аудит](docs/AUDIT.md) · [Проверки](docs/TEST-REPORT.md) · [Источники](docs/BANK-API-RESEARCH.md) · [План](ROADMAP.md) · [Изменения](CHANGELOG.md)
+
+См. [матрицу совместимости](docs/COMPATIBILITY-MATRIX.md), [миграцию и откат](docs/MIGRATION-V1.2.md), [готовность к Google Play](docs/GOOGLE-PLAY-READINESS.md).
+
+## Preview только для ARM64
+
+Для устройств с ABI arm64-v8a можно собрать APK с тем же пакетом и тестовой подписью, но без библиотек остальных архитектур. Перед сборкой сохраните универсальный preview, потому что обе команды используют один путь вывода.
+
+```powershell
+.\android\gradlew.bat -p android :app:assemblePreview '-PreactNativeArchitectures=arm64-v8a' --max-workers=3
+$apk = 'android/app/build/outputs/apk/preview/app-preview.apk'
+python scripts/verify-android.py --arm64-only $apk
+& "$env:ANDROID_HOME/build-tools/37.0.0/zipalign.exe" -c -P 16 4 $apk
+& "$env:ANDROID_HOME/build-tools/37.0.0/apksigner.bat" verify $apk
+```
+
+Для универсального preview запустите assemblePreview без переопределения reactNativeArchitectures. Release AAB по умолчанию сохраняет все ABI и поддерживает разделение по устройствам.

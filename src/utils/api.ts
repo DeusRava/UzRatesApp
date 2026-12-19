@@ -53,7 +53,7 @@ export function convert(rates: Rate[], from: string, to: string, amount: number)
   const ratio = price(from) / price(to);
   const result = amount * ratio;
   return amount >= 0 && ratio > 0 && Number.isFinite(result) &&
-    result < 1e15 && (amount === 0 || result > 0) ? result : null;
+    result <= 999_999_999_999_999 && (amount === 0 || result > 0) ? result : null;
 }
 
 export function parseAmount(input: string): number | null {
@@ -134,6 +134,14 @@ export async function readCache(storage: Storage): Promise<Snapshot> {
   const rates = validate(legacy ? data : data?.rates, true);
   const savedAt = legacy ? Number(await bounded(storage.getItem(CACHE_TIMESTAMP_KEY), 2000)) : data.savedAt;
   return {rates, savedAt: Number.isSafeInteger(savedAt) && savedAt > 0 && savedAt <= Date.now() ? savedAt : 0};
+}
+
+export async function restoreRates(storage: Storage): Promise<Snapshot> {
+  try {
+    return await readCache(storage);
+  } catch {
+    return {rates: [], savedAt: 0};
+  }
 }
 
 class PermanentError extends Error {}

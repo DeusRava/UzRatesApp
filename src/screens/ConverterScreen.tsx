@@ -260,7 +260,7 @@ const styles = StyleSheet.create({
   crossRate: { color: COLORS.textSecondary, fontSize: 14, marginBottom: 4 },
 
   pickerOverlay: { flex: 1, justifyContent: 'flex-end' },
-  pickerBackdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.7)' },
+  pickerBackdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.7)' },
   pickerSheet: {
     backgroundColor: COLORS.bgCardAlt, borderTopLeftRadius: 24, borderTopRightRadius: 24,
     padding: SPACING.md, borderWidth: 1, borderColor: COLORS.borderLight,

@@ -90,7 +90,7 @@ export default function RatesScreen() {
 
   return (
     <View style={styles.container}>
-      <StatusBar barStyle="light-content" backgroundColor={COLORS.bg} />
+      <StatusBar barStyle="light-content" />
 
       {/* Header */}
       <View style={styles.header}>
@@ -218,8 +218,8 @@ const styles = StyleSheet.create({
   cardRate: { color: COLORS.text, fontSize: 16, fontWeight: '700', letterSpacing: -0.3, fontVariant: ['tabular-nums'] },
   cardDiff: { fontSize: 12, fontWeight: '600', marginTop: 2 },
 
-  modalOverlay: { ...StyleSheet.absoluteFillObject, justifyContent: 'flex-end', zIndex: 100 },
-  modalBackdrop: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.7)' },
+  modalOverlay: { ...StyleSheet.absoluteFill, justifyContent: 'flex-end', zIndex: 100 },
+  modalBackdrop: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.7)' },
   modalCard: {
     backgroundColor: COLORS.bgCardAlt, borderTopLeftRadius: 24,
     borderTopRightRadius: 24, padding: SPACING.xl, alignItems: 'center',
