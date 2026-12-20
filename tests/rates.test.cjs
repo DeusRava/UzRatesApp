@@ -576,3 +576,102 @@ test('proguard rules retain WorkManager RoomDatabase_Impl and ListenableWorker c
   assert.match(rules, /extends androidx\.work\.ListenableWorker/);
   assert.match(rules, /implements androidx\.startup\.Initializer/);
 });
+
+const {calculateExchange, compareBankSavings} = require('../src/utils/exchangeCalculator.ts');
+const {isQuoteComparableFresh, isQuoteFreshnessUnverified} = require('../src/utils/banks.ts');
+
+test('exchange calculator handles buy/sell, direct/reverse, fees, rounding and CBU nominal normalization', () => {
+  const now = Date.parse('2026-12-19T12:00:00+05:00');
+  const quote = {
+    bankId: 'hamkorbank', bankName: 'Hamkorbank', sourceHost: 'api-dbo.hamkorbank.uz',
+    currency: 'USD', channel: 'cash', buy: 12060, sell: 12170, updatedAt: now, timestampSource: 'published',
+  };
+  const cbuUsd = {code: 'USD', rate: 12118.67, nominal: 1, name: 'US Dollar', nameRu: 'Доллар США', diff: 0, date: '19.12.2026'};
+
+  // Buy 100 USD with 1% + 5000 UZS manual fees.
+  const buyDirect = calculateExchange({
+    quote, direction: 'buyForeign', mode: 'direct', amount: 100, fixedFeeUzs: 5000, percentFee: 1, cbuRate: cbuUsd,
+  });
+  assert.equal(buyDirect.ok, true);
+  assert.equal(buyDirect.grossUzs, 1217000);
+  assert.equal(buyDirect.percentFeeUzs, 12170);
+  assert.equal(buyDirect.totalFeeUzs, 17170);
+  assert.equal(buyDirect.netUzs, 1234170);
+  assert.equal(buyDirect.effectiveRate, 12341.7);
+  assert.equal(buyDirect.cbuUnitRate, 12118.67);
+  assert.equal(buyDirect.diffVsCbuUzs, 22303);
+
+  // Reverse buy with exact netUzs budget recovers 100 USD.
+  const buyReverse = calculateExchange({
+    quote, direction: 'buyForeign', mode: 'reverse', amount: 1234170, fixedFeeUzs: 5000, percentFee: 1, cbuRate: cbuUsd,
+  });
+  assert.equal(buyReverse.ok, true);
+  assert.equal(buyReverse.foreignAmount, 100);
+  assert.equal(buyReverse.grossUzs, 1217000);
+
+  // Sell 100 USD with 0.5% + 2000 UZS manual fees -> net payout.
+  const sellDirect = calculateExchange({
+    quote, direction: 'sellForeign', mode: 'direct', amount: 100, fixedFeeUzs: 2000, percentFee: 0.5, cbuRate: cbuUsd,
+  });
+  assert.equal(sellDirect.ok, true);
+  assert.equal(sellDirect.grossUzs, 1206000);
+  assert.equal(sellDirect.totalFeeUzs, 8030);
+  assert.equal(sellDirect.netUzs, 1197970);
+
+  // Reverse sell for target 1197970 UZS recovers 100 USD.
+  const sellReverse = calculateExchange({
+    quote, direction: 'sellForeign', mode: 'reverse', amount: 1197970, fixedFeeUzs: 2000, percentFee: 0.5, cbuRate: cbuUsd,
+  });
+  assert.equal(sellReverse.ok, true);
+  assert.equal(sellReverse.foreignAmount, 100);
+
+  // Nominal > 1 CBU normalization (10 IDR = 6.59 UZS -> 0.659 per 1 IDR).
+  const idrQuote = {...quote, currency: 'IDR', buy: 0.64, sell: 0.70};
+  const cbuIdr = {code: 'IDR', rate: 6.59, nominal: 10, name: 'Rupiah', nameRu: 'Рупия', diff: 0, date: '19.12.2026'};
+  const idrBuy = calculateExchange({
+    quote: idrQuote, direction: 'buyForeign', mode: 'direct', amount: 100, fixedFeeUzs: 0, percentFee: 0, cbuRate: cbuIdr,
+  });
+  assert.equal(idrBuy.ok, true);
+  assert.ok(Math.abs(idrBuy.cbuUnitRate - 0.659) < 1e-12);
+  assert.equal(idrBuy.cbuEquivalentUzs, 65.9);
+  assert.equal(idrBuy.diffVsCbuUzs, 4.1);
+
+  // Error boundaries.
+  assert.deepEqual(calculateExchange({quote, direction: 'buyForeign', mode: 'reverse', amount: 1000, fixedFeeUzs: 5000, percentFee: 0}), {ok: false, error: 'feesExceedAmount'});
+  assert.deepEqual(calculateExchange({quote, direction: 'sellForeign', mode: 'direct', amount: 1, fixedFeeUzs: 0, percentFee: 100}), {ok: false, error: 'invalidFee'});
+  assert.deepEqual(calculateExchange({quote: {...quote, buy: null}, direction: 'sellForeign', mode: 'direct', amount: 10, fixedFeeUzs: 0, percentFee: 0}), {ok: false, error: 'rateUnavailable'});
+});
+
+test('comparable bank rankings and savings exclude unverified freshness (SQB) and stale quotes', () => {
+  const now = Date.parse('2026-12-19T12:00:00+05:00');
+  const staleTime = Date.parse('2026-12-10T09:00:00+05:00');
+  const hamkor = {bankId: 'hamkorbank', bankName: 'Hamkorbank', sourceHost: 'api-dbo.hamkorbank.uz', currency: 'USD', channel: 'cash', buy: 12060, sell: 12170, updatedAt: now, timestampSource: 'published'};
+  const xalq = {bankId: 'xalqbank', bankName: 'Xalq Banki', sourceHost: 'xb.uz', currency: 'USD', channel: 'cash', buy: 12070, sell: 12130, updatedAt: now, timestampSource: 'published'};
+  const sqb = {bankId: 'sqb', bankName: 'SQB', sourceHost: 'sqb.uz', currency: 'USD', channel: 'cash', buy: 12500, sell: 11900, updatedAt: now, timestampSource: 'fetched'};
+  const old = {bankId: 'old', bankName: 'OldBank', sourceHost: 'old.uz', currency: 'USD', channel: 'cash', buy: 12900, sell: 11800, updatedAt: staleTime, timestampSource: 'published'};
+
+  assert.equal(isQuoteFreshnessUnverified(sqb), true);
+  assert.equal(isQuoteComparableFresh(sqb, now), false);
+  assert.equal(isQuoteComparableFresh(old, now), false);
+  assert.equal(isQuoteComparableFresh(xalq, now), true);
+
+  // Best offers ignore both SQB (unverified freshness) and OldBank (stale).
+  assert.deepEqual(findBestOffers([hamkor, xalq, sqb, old], now), {bestBuy: 12070, bestSell: 12130});
+
+  // Buying 100 USD at Hamkorbank (12170) vs Xalq Banki (12130) saves 4000 UZS (SQB excluded).
+  const savings = compareBankSavings({
+    selectedQuote: hamkor,
+    comparableQuotes: [hamkor, xalq, sqb, old],
+    direction: 'buyForeign',
+    mode: 'direct',
+    amount: 100,
+    fixedFeeUzs: 0,
+    percentFee: 0,
+    nowMs: now,
+  });
+  assert.ok(savings);
+  assert.equal(savings.comparableCount, 2);
+  assert.equal(savings.bestBankName, 'Xalq Banki');
+  assert.equal(savings.isSelectedBest, false);
+  assert.equal(savings.savingsUzs, 4000);
+});

@@ -209,10 +209,18 @@ export function isQuoteStale(quote: BankQuote, nowMs: number): boolean {
   return nowMs - quote.updatedAt > STALE_AGE_MS;
 }
 
+export function isQuoteFreshnessUnverified(quote: BankQuote): boolean {
+  return quote.timestampSource !== 'published';
+}
+
+export function isQuoteComparableFresh(quote: BankQuote, nowMs: number): boolean {
+  return quote.timestampSource === 'published' && !isQuoteStale(quote, nowMs);
+}
+
 export function findBestOffers(quotes: BankQuote[], nowMs: number): {bestBuy: number | null; bestSell: number | null} {
-  const fresh = quotes.filter(q => !isQuoteStale(q, nowMs));
-  const buys = fresh.map(q => q.buy).filter((v): v is number => v !== null);
-  const sells = fresh.map(q => q.sell).filter((v): v is number => v !== null);
+  const verifiedFresh = quotes.filter(q => isQuoteComparableFresh(q, nowMs));
+  const buys = verifiedFresh.map(q => q.buy).filter((v): v is number => v !== null);
+  const sells = verifiedFresh.map(q => q.sell).filter((v): v is number => v !== null);
   return {
     bestBuy: buys.length >= 2 ? Math.max(...buys) : null,
     bestSell: sells.length >= 2 ? Math.min(...sells) : null,
@@ -233,11 +241,15 @@ export function filterAndSortBankQuotes(
     item.currency === currency &&
     (!q || item.bankName.toUpperCase().includes(q) || item.sourceHost.toUpperCase().includes(q)),
   );
+  function freshnessRank(item: BankQuote) {
+    if (isQuoteStale(item, nowMs)) return 2;
+    if (isQuoteFreshnessUnverified(item)) return 1;
+    return 0;
+  }
   return list.slice().sort((a, b) => {
     if (sort === 'bank') return a.bankName.localeCompare(b.bankName);
-    const aStale = isQuoteStale(a, nowMs) ? 1 : 0;
-    const bStale = isQuoteStale(b, nowMs) ? 1 : 0;
-    if (aStale !== bStale) return aStale - bStale;
+    const rankDiff = freshnessRank(a) - freshnessRank(b);
+    if (rankDiff !== 0) return rankDiff;
     if (sort === 'bestBuy') {
       if (a.buy === null && b.buy === null) return a.bankName.localeCompare(b.bankName);
       if (a.buy === null) return 1;

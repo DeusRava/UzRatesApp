@@ -4,18 +4,22 @@ import {
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {usePreferences} from '../PreferencesContext';
+import {useRates} from '../RatesContext';
 import {useTheme} from '../ThemeContext';
+import {ExchangeCalculatorSheet} from '../components/ExchangeCalculatorSheet';
 import {Action, Flag, Icon, Label, Notice, PageHeader, Status, announce, ui} from '../ui';
 import {MAIN_CURRENCIES, formatNumber} from '../utils/api';
 import {
   BANK_CHANNELS, BANK_PROVIDERS, BANK_SORTS, availableBankCurrencies,
-  filterAndSortBankQuotes, findBestOffers, isQuoteStale, refreshBankRates, restoreBankRates,
+  filterAndSortBankQuotes, findBestOffers, isQuoteComparableFresh, isQuoteFreshnessUnverified,
+  isQuoteStale, refreshBankRates, restoreBankRates,
   type BankChannel, type BankQuote, type BankSnapshot, type BankSort,
 } from '../utils/banks';
 import {formatDateTime} from '../utils/i18n';
 import {RADIUS, SPACING, TYPOGRAPHY} from '../utils/theme';
 
 export default function BanksScreen() {
+  const {rates: cbuRates} = useRates();
   const {colors, motionReduced} = useTheme();
   const {language, t} = usePreferences();
   const {width, fontScale} = useWindowDimensions();
@@ -30,6 +34,7 @@ export default function BanksScreen() {
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState<BankSort>('bestBuy');
   const [focusedSearch, setFocusedSearch] = useState(false);
+  const [calcQuote, setCalcQuote] = useState<BankQuote | null>(null);
   const active = useRef(false);
   const tRef = useRef(t);
   tRef.current = t;
@@ -104,7 +109,7 @@ export default function BanksScreen() {
     </View>;
   }
 
-  return <FlatList<BankQuote>
+  return <><FlatList<BankQuote>
     style={ui.page}
     contentContainerStyle={styles.content}
     data={quotes}
@@ -176,8 +181,10 @@ export default function BanksScreen() {
     ListEmptyComponent={<Status title={t.banks.emptyTitle} message={t.banks.emptyHint}/>}
     renderItem={({item}) => {
       const stale = isQuoteStale(item, nowMs);
-      const isBestBuy = !stale && bestBuy !== null && item.buy === bestBuy;
-      const isBestSell = !stale && bestSell !== null && item.sell === bestSell;
+      const unverified = isQuoteFreshnessUnverified(item);
+      const verifiedFresh = isQuoteComparableFresh(item, nowMs);
+      const isBestBuy = verifiedFresh && bestBuy !== null && item.buy === bestBuy;
+      const isBestSell = verifiedFresh && bestSell !== null && item.sell === bestSell;
       return <View style={[ui.panel, styles.card, {backgroundColor: colors.surface}]}>
         <View style={ui.line}>
           <View style={ui.grow}>
@@ -185,12 +192,12 @@ export default function BanksScreen() {
             <Label role="caption" tone="muted">{item.sourceHost} · {t.banks.channels[item.channel]}</Label>
           </View>
           <View style={styles.metaRight}>
-            <Label role="caption" tone={stale ? 'warning' : 'secondary'} style={styles.right}>
+            <Label role="caption" tone={stale || unverified ? 'warning' : 'secondary'} style={styles.right}>
               {item.updatedAt ? formatDateTime(item.updatedAt, language) : '—'}
             </Label>
             {stale ? <Label role="caption" tone="warning" style={styles.right}>{t.banks.staleBadge}</Label>
-              : item.timestampSource === 'fetched' ? <Label role="caption" tone="muted" style={styles.right}>
-                {t.banks.fetchedTimeNote}
+              : unverified ? <Label role="caption" tone="warning" style={styles.right}>
+                {t.banks.unverifiedFreshness}
               </Label> : null}
           </View>
         </View>
@@ -215,12 +222,22 @@ export default function BanksScreen() {
             </Label>
           </View>
         </View>
+        <Action style={[styles.calcButton, {backgroundColor: colors.canvas}]} onPress={() => setCalcQuote(item)}>
+          <Label role="meta" tone="accent">{t.banks.openCalculator}</Label>
+        </Action>
       </View>;
     }}
     ListFooterComponent={<Label role="caption" tone="muted" style={styles.footer}>
       {t.banks.coverageNote}
     </Label>}
-  />;
+  />
+  {calcQuote && <ExchangeCalculatorSheet
+    quote={calcQuote}
+    comparableQuotes={comparableQuotes}
+    cbuRate={cbuRates.find(r => r.code === calcQuote.currency) ?? null}
+    nowMs={nowMs}
+    onClose={() => setCalcQuote(null)}
+  />}</>;
 }
 
 const styles = StyleSheet.create({
@@ -241,5 +258,6 @@ const styles = StyleSheet.create({
   ratesRow: {flexDirection: 'row', gap: SPACING.small},
   ratesStack: {gap: SPACING.small},
   rateBox: {flex: 1, borderRadius: RADIUS.control, padding: SPACING.small, gap: 2},
+  calcButton: {minHeight: 44},
   footer: {paddingTop: SPACING.small},
 });
