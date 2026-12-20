@@ -494,7 +494,7 @@ test('bank refresh isolates independent provider failures and persists offline c
 });
 
 const {
-  DEFAULT_BG_INTERVAL, evaluateAlerts, isSnapshotStaleForAlerts,
+  DEFAULT_BG_INTERVAL, evaluateAlerts, isSnapshotStaleForAlerts, parseNativeAlertsJson,
   readAlerts, readBackgroundInterval, sanitizeAlerts, saveAlerts, saveBackgroundInterval,
 } = require('../src/utils/alerts.ts');
 
@@ -578,7 +578,8 @@ test('proguard rules retain WorkManager RoomDatabase_Impl and ListenableWorker c
 });
 
 const {calculateExchange, compareBankSavings} = require('../src/utils/exchangeCalculator.ts');
-const {isQuoteComparableFresh, isQuoteFreshnessUnverified} = require('../src/utils/banks.ts');
+const {isQuoteComparableFresh, isQuoteFreshnessUnverified, sanitizeBankSnapshot} = require('../src/utils/banks.ts');
+const {STRINGS} = require('../src/utils/i18n.ts');
 
 test('exchange calculator handles buy/sell, direct/reverse, fees, rounding and CBU nominal normalization', () => {
   const now = Date.parse('2026-12-19T12:00:00+05:00');
@@ -674,4 +675,151 @@ test('comparable bank rankings and savings exclude unverified freshness (SQB) an
   assert.equal(savings.bestBankName, 'Xalq Banki');
   assert.equal(savings.isSelectedBest, false);
   assert.equal(savings.savingsUzs, 4000);
+
+  // P0-1: Unverified (SQB) or stale selected quote must not produce a savings comparison.
+  assert.equal(compareBankSavings({
+    selectedQuote: sqb, comparableQuotes: [hamkor, xalq, sqb, old],
+    direction: 'buyForeign', mode: 'direct', amount: 100, fixedFeeUzs: 0, percentFee: 0, nowMs: now,
+  }), null);
+  assert.equal(compareBankSavings({
+    selectedQuote: old, comparableQuotes: [hamkor, xalq, sqb, old],
+    direction: 'buyForeign', mode: 'direct', amount: 100, fixedFeeUzs: 0, percentFee: 0, nowMs: now,
+  }), null);
+
+  // P0-1: Equal rates among verified fresh banks mark both as best with zero savings.
+  const tiedXalq = {...xalq, sell: hamkor.sell, buy: hamkor.buy};
+  for (const selected of [hamkor, tiedXalq]) {
+    const tie = compareBankSavings({
+      selectedQuote: selected, comparableQuotes: [hamkor, tiedXalq],
+      direction: 'buyForeign', mode: 'direct', amount: 100, fixedFeeUzs: 0, percentFee: 0, nowMs: now,
+    });
+    assert.ok(tie);
+    assert.equal(tie.isSelectedBest, true);
+    assert.equal(tie.savingsUzs, 0);
+    assert.equal(tie.savingsForeign, 0);
+  }
+
+  // P0-1: All locales define all 4 direction/mode savings strings with correct financial polarity.
+  for (const lang of ['ru', 'uz', 'en']) {
+    const calc = STRINGS[lang].calculator;
+    assert.ok(calc.savingsBuyDirect('Bank', '100').includes('Bank'));
+    assert.ok(calc.savingsBuyReverse('Bank', '1', 'USD').includes('USD'));
+    assert.ok(calc.savingsSellDirect('Bank', '100').includes('UZS'));
+    assert.ok(calc.savingsSellReverse('Bank', '1', 'USD').includes('USD'));
+  }
+  assert.match(STRINGS.en.calculator.savingsSellReverse('Xalq', '2.5', 'USD'), /less/i);
+  assert.doesNotMatch(STRINGS.en.calculator.savingsSellReverse('Xalq', '2.5', 'USD'), /more/i);
+});
+
+test('P0-2: offline bank freshness uses actual time and rejects zero-timestamp published quotes', () => {
+  const fiveDaysAgo = Date.parse('2026-12-14T12:00:00+05:00');
+  const actualNow = Date.parse('2026-12-19T12:00:00+05:00');
+  const cachedSnap = sanitizeBankSnapshot({
+    fetchedAt: fiveDaysAgo,
+    savedAt: fiveDaysAgo,
+    statuses: [],
+    quotes: [
+      {bankId: 'hamkorbank', bankName: 'Hamkorbank', sourceHost: 'api-dbo.hamkorbank.uz', currency: 'USD', channel: 'cash', buy: 12060, sell: 12170, updatedAt: fiveDaysAgo, timestampSource: 'published'},
+      {bankId: 'xalqbank', bankName: 'Xalq Banki', sourceHost: 'xb.uz', currency: 'USD', channel: 'cash', buy: 12070, sell: 12130, updatedAt: fiveDaysAgo, timestampSource: 'published'},
+      {bankId: 'zero', bankName: 'ZeroTime', sourceHost: 'zero.uz', currency: 'USD', channel: 'cash', buy: 12999, sell: 11000, updatedAt: 0, timestampSource: 'published'},
+    ],
+  });
+  assert.ok(cachedSnap);
+  // Zero-timestamp quote is downgraded to 'fetched' and excluded from comparable freshness.
+  const zeroQuote = cachedSnap.quotes.find(q => q.bankId === 'zero');
+  assert.equal(zeroQuote.timestampSource, 'fetched');
+  assert.equal(isQuoteComparableFresh(zeroQuote, actualNow), false);
+
+  // Evaluated against actual current time (not old snapshot.fetchedAt), 5-day-old quotes are stale and get no best badges.
+  for (const q of cachedSnap.quotes.filter(x => x.bankId !== 'zero')) {
+    assert.equal(isQuoteStale(q, actualNow), true);
+    assert.equal(isQuoteComparableFresh(q, actualNow), false);
+  }
+  assert.deepEqual(findBestOffers(cachedSnap.quotes, actualNow), {bestBuy: null, bestSell: null});
+});
+
+test('P0-3: malformed native alerts JSON is detected without throwing', () => {
+  assert.deepEqual(parseNativeAlertsJson(undefined), []);
+  assert.deepEqual(parseNativeAlertsJson(''), []);
+  assert.equal(parseNativeAlertsJson('{'), null);
+  assert.equal(parseNativeAlertsJson('not-json'), null);
+  assert.equal(parseNativeAlertsJson('{"id":"x"}'), null);
+  const valid = parseNativeAlertsJson(JSON.stringify([
+    {id: 'a1', code: 'USD', type: 'above', threshold: 12500, enabled: true, armed: true},
+  ]));
+  assert.ok(Array.isArray(valid) && valid.length === 1 && valid[0].id === 'a1');
+});
+
+test('P0-4: monetary rounding reconciles receipts, respects reverse-buy budget and avoids negative zero', () => {
+  const now = Date.parse('2026-12-19T12:00:00+05:00');
+  // Receipt reconciliation on fractional rounding boundary (100.004 + 1.004).
+  const fracQuote = {
+    bankId: 'b', bankName: 'Bank', sourceHost: 'bank.uz',
+    currency: 'USD', channel: 'cash', buy: 100.004, sell: 100.004, updatedAt: now, timestampSource: 'published',
+  };
+  const buyFrac = calculateExchange({
+    quote: fracQuote, direction: 'buyForeign', mode: 'direct', amount: 1, fixedFeeUzs: 0, percentFee: 1.00396,
+  });
+  assert.equal(buyFrac.ok, true);
+  assert.equal(Math.round((buyFrac.grossUzs + buyFrac.totalFeeUzs) * 100) / 100, buyFrac.netUzs);
+  assert.equal(Math.round((buyFrac.percentFeeUzs + buyFrac.fixedFeeUzs) * 100) / 100, buyFrac.totalFeeUzs);
+
+  const sellFrac = calculateExchange({
+    quote: fracQuote, direction: 'sellForeign', mode: 'direct', amount: 1, fixedFeeUzs: 0, percentFee: 1.00396,
+  });
+  assert.equal(sellFrac.ok, true);
+  assert.equal(Math.round((sellFrac.grossUzs - sellFrac.totalFeeUzs) * 100) / 100, sellFrac.netUzs);
+
+  // Reverse buy never exceeds budget.
+  const quote = {...fracQuote, buy: 12345.67, sell: 12345.67};
+  const revBuy = calculateExchange({
+    quote, direction: 'buyForeign', mode: 'reverse', amount: 1_000_000, fixedFeeUzs: 0, percentFee: 0,
+  });
+  assert.equal(revBuy.ok, true);
+  assert.equal(revBuy.foreignAmount, 81);
+  assert.ok(revBuy.netUzs <= 1_000_000);
+  assert.equal(Math.round((revBuy.grossUzs + revBuy.totalFeeUzs) * 100) / 100, revBuy.netUzs);
+
+  const revBuyFees = calculateExchange({
+    quote, direction: 'buyForeign', mode: 'reverse', amount: 1_000_000, fixedFeeUzs: 5000, percentFee: 1.5,
+  });
+  assert.equal(revBuyFees.ok, true);
+  assert.ok(revBuyFees.netUzs <= 1_000_000);
+  assert.equal(Math.round((revBuyFees.grossUzs + revBuyFees.totalFeeUzs) * 100) / 100, revBuyFees.netUzs);
+
+  // Reverse sell meets or exceeds target payout and reconciles.
+  const revSell = calculateExchange({
+    quote, direction: 'sellForeign', mode: 'reverse', amount: 1_000_000, fixedFeeUzs: 5000, percentFee: 1.5,
+  });
+  assert.equal(revSell.ok, true);
+  assert.ok(revSell.netUzs >= 1_000_000);
+  assert.equal(Math.round((revSell.grossUzs - revSell.totalFeeUzs) * 100) / 100, revSell.netUzs);
+
+  // Low unit rate currency keeps 4 decimal places for effectiveRate.
+  const idr = calculateExchange({
+    quote: {...fracQuote, currency: 'IDR', sell: 0.7035},
+    direction: 'buyForeign', mode: 'direct', amount: 100, fixedFeeUzs: 0, percentFee: 0,
+    cbuRate: {code: 'IDR', rate: 7.035, nominal: 10, name: 'Rupiah', nameRu: 'Рупия', diff: 0, date: '19.12.2026'},
+  });
+  assert.equal(idr.ok, true);
+  assert.equal(idr.effectiveRate, 0.7035);
+  assert.equal(Object.is(idr.diffVsCbuUzs, -0), false);
+  assert.equal(Object.is(idr.diffVsCbuPct, -0), false);
+
+  // Zero and near-zero percent values never render as −0% or +0%.
+  assert.equal(formatPercent(0, 'ru'), '0%');
+  assert.equal(formatPercent(-0, 'en'), '0%');
+  assert.equal(formatPercent(-0.04, 'ru'), '0%');
+  assert.equal(formatPercent(0.04, 'uz'), '0%');
+  assert.equal(formatPercent(0.05, 'en'), '+0.1%');
+});
+
+test('P0-5: WidgetConfigActivity validates appWidgetId ownership before editing config', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'android', 'app', 'src', 'main', 'java', 'com', 'temprn', 'RateWidgets.kt'), 'utf8');
+  assert.match(src, /provider\?\.packageName == packageName/);
+  assert.match(src, /CompactRateWidgetProvider::class\.java\.name/);
+  assert.match(src, /ExtendedRatesWidgetProvider::class\.java\.name/);
+  assert.match(src, /if \(!isCompact && !isExtended\)/);
 });

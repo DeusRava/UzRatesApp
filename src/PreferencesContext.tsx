@@ -3,7 +3,7 @@ import {AppState, PermissionsAndroid, Platform} from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {appInfo} from './nativeInfo';
 import {
-  DEFAULT_BG_INTERVAL, readAlerts, readBackgroundInterval, sanitizeAlerts,
+  DEFAULT_BG_INTERVAL, parseNativeAlertsJson, readAlerts, readBackgroundInterval,
   saveAlerts, saveBackgroundInterval, type AlertRule, type BackgroundInterval,
 } from './utils/alerts';
 import {
@@ -49,7 +49,8 @@ function usePreferencesState() {
       if (!active) return;
       setLanguagePreference(lang);
       setFavorites(favs);
-      const nativeAlerts = nativeStatus?.alertsJson ? sanitizeAlerts(JSON.parse(nativeStatus.alertsJson)) : [];
+      const parsedNative = parseNativeAlertsJson(nativeStatus?.alertsJson);
+      const nativeAlerts = parsedNative ?? [];
       const mergedAlerts = storedAlerts.map(rule => {
         const nativeMatch = nativeAlerts.find(n => n.id === rule.id);
         return nativeMatch && (nativeMatch.lastTriggeredAt ?? 0) > (rule.lastTriggeredAt ?? 0) ? nativeMatch : rule;
@@ -59,8 +60,12 @@ function usePreferencesState() {
       if (nativeStatus) setWidgetCount(nativeStatus.widgetCount);
       setReady(true);
       const resolved = resolveLanguage(lang, appInfo?.locale || detectSystemLocale());
-      appInfo?.syncAlerts?.(JSON.stringify(mergedAlerts)).catch(() => {});
+      if (parsedNative !== null) {
+        appInfo?.syncAlerts?.(JSON.stringify(mergedAlerts)).catch(() => {});
+      }
       appInfo?.syncSettings?.(resolved, 'system', interval).catch(() => {});
+    }).catch(() => {
+      if (active) setReady(true);
     });
 
     const listener = AppState.addEventListener('change', state => {
@@ -75,16 +80,12 @@ function usePreferencesState() {
         appInfo?.getNativeStatus?.().then(status => {
           if (!active || !status) return;
           setWidgetCount(status.widgetCount);
-          try {
-            const nativeAlerts = sanitizeAlerts(JSON.parse(status.alertsJson));
-            if (nativeAlerts.length) {
-              setAlerts(current => current.map(rule => {
-                const match = nativeAlerts.find(n => n.id === rule.id);
-                return match && (match.lastTriggeredAt ?? 0) > (rule.lastTriggeredAt ?? 0) ? match : rule;
-              }));
-            }
-          } catch {
-            // ignore malformed native alerts
+          const nativeAlerts = parseNativeAlertsJson(status.alertsJson);
+          if (nativeAlerts?.length) {
+            setAlerts(current => current.map(rule => {
+              const match = nativeAlerts.find(n => n.id === rule.id);
+              return match && (match.lastTriggeredAt ?? 0) > (rule.lastTriggeredAt ?? 0) ? match : rule;
+            }));
           }
         }).catch(() => {});
       }

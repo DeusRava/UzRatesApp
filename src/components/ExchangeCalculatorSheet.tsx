@@ -176,13 +176,13 @@ export function ExchangeCalculatorSheet({quote, comparableQuotes, cbuRate, nowMs
           <Label role="meta" tone={savings.isSelectedBest ? 'up' : 'accent'}>
             {savings.isSelectedBest
               ? t.calculator.bestOfferNote(savings.comparableCount)
-              : (mode === 'direct'
-                ? t.calculator.savingsPayMore(savings.bestBankName, formatNumber(savings.savingsUzs, language))
-                : t.calculator.savingsReceiveMore(
-                  savings.bestBankName,
-                  formatNumber(savings.savingsForeign, language),
-                  quote.currency,
-                ))}
+              : direction === 'buyForeign'
+                ? (mode === 'direct'
+                  ? t.calculator.savingsBuyDirect(savings.bestBankName, formatNumber(savings.savingsUzs, language))
+                  : t.calculator.savingsBuyReverse(savings.bestBankName, formatNumber(savings.savingsForeign, language), quote.currency))
+                : (mode === 'direct'
+                  ? t.calculator.savingsSellDirect(savings.bestBankName, formatNumber(savings.savingsUzs, language))
+                  : t.calculator.savingsSellReverse(savings.bestBankName, formatNumber(savings.savingsForeign, language), quote.currency))}
           </Label>
         </>}
       </View>

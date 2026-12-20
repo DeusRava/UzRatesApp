@@ -71,6 +71,16 @@ export function sanitizeAlerts(raw: unknown): AlertRule[] {
   return result;
 }
 
+export function parseNativeAlertsJson(raw?: string | null): AlertRule[] | null {
+  if (!raw || !raw.trim()) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? sanitizeAlerts(parsed) : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function readAlerts(storage: Reader): Promise<AlertRule[]> {
   try {
     const raw = await storage.getItem(ALERTS_KEY);

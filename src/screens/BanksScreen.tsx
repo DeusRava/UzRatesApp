@@ -1,6 +1,6 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
 import {
-  ActivityIndicator, FlatList, RefreshControl, ScrollView, StyleSheet, TextInput, View, useWindowDimensions,
+  ActivityIndicator, AppState, FlatList, RefreshControl, ScrollView, StyleSheet, TextInput, View, useWindowDimensions,
 } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {usePreferences} from '../PreferencesContext';
@@ -35,6 +35,7 @@ export default function BanksScreen() {
   const [sort, setSort] = useState<BankSort>('bestBuy');
   const [focusedSearch, setFocusedSearch] = useState(false);
   const [calcQuote, setCalcQuote] = useState<BankQuote | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const active = useRef(false);
   const tRef = useRef(t);
   tRef.current = t;
@@ -54,6 +55,7 @@ export default function BanksScreen() {
       setNotice('offline');
     } finally {
       active.current = false;
+      setNowMs(Date.now());
       setRefreshing(false);
     }
   }, []);
@@ -64,9 +66,16 @@ export default function BanksScreen() {
       if (!mounted) return;
       setSnapshot(initial);
       setCached(initial.quotes.length > 0);
+      setNowMs(Date.now());
       load(initial);
     });
-    return () => { mounted = false; };
+    const sub = AppState.addEventListener('change', state => {
+      if (state === 'active') setNowMs(Date.now());
+    });
+    return () => {
+      mounted = false;
+      sub.remove();
+    };
   }, [load]);
 
   const currencies = useMemo(
@@ -74,7 +83,6 @@ export default function BanksScreen() {
     [snapshot.quotes, channel],
   );
   const activeCurrency = currencies.includes(currency) ? currency : (currencies[0] ?? 'USD');
-  const nowMs = snapshot.fetchedAt || Date.now();
 
   const quotes = useMemo(
     () => filterAndSortBankQuotes(snapshot.quotes, channel, activeCurrency, search, sort, nowMs),

@@ -274,7 +274,13 @@ class WidgetConfigActivity : Activity() {
     }
     val manager = AppWidgetManager.getInstance(this)
     val info = manager.getAppWidgetInfo(appWidgetId)
-    isExtended = info?.provider?.className == ExtendedRatesWidgetProvider::class.java.name
+    val provider = info?.provider
+    val isCompact = provider?.packageName == packageName && provider?.className == CompactRateWidgetProvider::class.java.name
+    isExtended = provider?.packageName == packageName && provider?.className == ExtendedRatesWidgetProvider::class.java.name
+    if (!isCompact && !isExtended) {
+      finish()
+      return
+    }
     val maxSelect = if (isExtended) 4 else 1
     val lang = NativeStore.readLanguage(this)
 

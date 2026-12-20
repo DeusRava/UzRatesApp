@@ -214,7 +214,7 @@ export function isQuoteFreshnessUnverified(quote: BankQuote): boolean {
 }
 
 export function isQuoteComparableFresh(quote: BankQuote, nowMs: number): boolean {
-  return quote.timestampSource === 'published' && !isQuoteStale(quote, nowMs);
+  return quote.timestampSource === 'published' && quote.updatedAt > 0 && !isQuoteStale(quote, nowMs);
 }
 
 export function findBestOffers(quotes: BankQuote[], nowMs: number): {bestBuy: number | null; bestSell: number | null} {
@@ -306,8 +306,8 @@ export function sanitizeBankSnapshot(raw: unknown): BankSnapshot | null {
     const sell = r.sell === null ? null : positiveRate(r.sell, 1);
     if (!currency || !channel || (buy === null && sell === null)) continue;
     if (typeof r.bankId !== 'string' || typeof r.bankName !== 'string' || typeof r.sourceHost !== 'string') continue;
-    const updatedAt = typeof r.updatedAt === 'number' && Number.isSafeInteger(r.updatedAt) && r.updatedAt >= 0 ? r.updatedAt : 0;
-    const timestampSource = r.timestampSource === 'published' ? 'published' : 'fetched';
+    const updatedAt = typeof r.updatedAt === 'number' && Number.isSafeInteger(r.updatedAt) && r.updatedAt > 0 ? r.updatedAt : 0;
+    const timestampSource = r.timestampSource === 'published' && updatedAt > 0 ? 'published' : 'fetched';
     quotes.push({bankId: r.bankId, bankName: r.bankName, sourceHost: r.sourceHost, currency, channel, buy, sell, updatedAt, timestampSource});
   }
   if (!quotes.length) return null;

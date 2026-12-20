@@ -75,12 +75,15 @@ export function formatInteger(n: number, lang: Language): string {
 }
 
 export function formatPercent(n: number, lang: Language): string {
+  if (!Number.isFinite(n)) return '0%';
+  const rounded = Math.round(n * 10) / 10;
+  if (rounded === 0) return '0%';
   let fmt = percentFormatters[lang];
   if (!fmt) {
     fmt = new Intl.NumberFormat(LOCALE_TAGS[lang], {maximumFractionDigits: 1});
     percentFormatters[lang] = fmt;
   }
-  return `${n > 0 ? '+' : '−'}${fmt.format(Math.abs(n))}%`;
+  return `${rounded > 0 ? '+' : '−'}${fmt.format(Math.abs(rounded))}%`;
 }
 
 export const STRINGS = {
@@ -250,8 +253,10 @@ export const STRINGS = {
       cbuRateNote: (code: string, rateText: string) => `ЦБ · 1 ${code} = ${rateText} UZS`,
       savingsTitle: 'Сравнение с другими банками',
       bestOfferNote: (count: number) => `Лучшее проверенное предложение среди ${count} банков в этом канале`,
-      savingsPayMore: (bank: string, amountText: string) => `Потенциальная экономия в ${bank}: ${amountText} UZS`,
-      savingsReceiveMore: (bank: string, amountText: string, unit: string) => `В ${bank} выгоднее на ${amountText} ${unit}`,
+      savingsBuyDirect: (bank: string, amountText: string) => `В ${bank} дешевле на ${amountText} UZS`,
+      savingsBuyReverse: (bank: string, amountText: string, unit: string) => `В ${bank} вы получите на ${amountText} ${unit} больше`,
+      savingsSellDirect: (bank: string, amountText: string) => `В ${bank} вы получите на ${amountText} UZS больше`,
+      savingsSellReverse: (bank: string, amountText: string, unit: string) => `В ${bank} потребуется продать на ${amountText} ${unit} меньше`,
       errors: {
         invalidInput: 'Введите положительную сумму до 15 значащих цифр',
         invalidFee: 'Комиссия должна быть неотрицательной (процент меньше 100%)',
@@ -456,8 +461,10 @@ export const STRINGS = {
       cbuRateNote: (code: string, rateText: string) => `MB · 1 ${code} = ${rateText} UZS`,
       savingsTitle: 'Boshqa banklar bilan taqqoslash',
       bestOfferNote: (count: number) => `Ushbu kanaldagi ${count} ta bank orasida eng yaxshi tasdiqlangan taklif`,
-      savingsPayMore: (bank: string, amountText: string) => `${bank} da potensial tejash: ${amountText} UZS`,
-      savingsReceiveMore: (bank: string, amountText: string, unit: string) => `${bank} da ${amountText} ${unit} ga foydaliroq`,
+      savingsBuyDirect: (bank: string, amountText: string) => `${bank} da ${amountText} UZS arzonroq`,
+      savingsBuyReverse: (bank: string, amountText: string, unit: string) => `${bank} da ${amountText} ${unit} ko'proq olasiz`,
+      savingsSellDirect: (bank: string, amountText: string) => `${bank} da ${amountText} UZS ko'proq olasiz`,
+      savingsSellReverse: (bank: string, amountText: string, unit: string) => `${bank} da ${amountText} ${unit} kamroq sotish kerak`,
       errors: {
         invalidInput: '15 ta raqamgacha musbat summa kiriting',
         invalidFee: "Komissiya manfiy bo'lmasligi kerak (foiz 100% dan kichik)",
@@ -662,8 +669,10 @@ export const STRINGS = {
       cbuRateNote: (code: string, rateText: string) => `CBU · 1 ${code} = ${rateText} UZS`,
       savingsTitle: 'Comparable bank offers',
       bestOfferNote: (count: number) => `Best verified offer among ${count} comparable banks in this channel`,
-      savingsPayMore: (bank: string, amountText: string) => `Potential savings at ${bank}: ${amountText} UZS`,
-      savingsReceiveMore: (bank: string, amountText: string, unit: string) => `${bank} offers ${amountText} ${unit} more`,
+      savingsBuyDirect: (bank: string, amountText: string) => `Pay ${amountText} UZS less at ${bank}`,
+      savingsBuyReverse: (bank: string, amountText: string, unit: string) => `Receive ${amountText} ${unit} more at ${bank}`,
+      savingsSellDirect: (bank: string, amountText: string) => `Receive ${amountText} UZS more at ${bank}`,
+      savingsSellReverse: (bank: string, amountText: string, unit: string) => `Requires ${amountText} ${unit} less at ${bank}`,
       errors: {
         invalidInput: 'Enter a positive amount up to 15 significant digits',
         invalidFee: 'Fees must be non-negative (percentage below 100%)',

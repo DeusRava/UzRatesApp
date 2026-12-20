@@ -7,12 +7,28 @@ export type ExchangeError = 'invalidInput' | 'invalidFee' | 'rateUnavailable' | 
 
 const MAX_RESULT = 999_999_999_999_999;
 
+function normalizeZero(value: number): number {
+  return Object.is(value, -0) || value === 0 ? 0 : value;
+}
+
 export function roundUzs(value: number): number {
-  return Math.round((value + Number.EPSILON) * 100) / 100;
+  const scaled = value * 100;
+  return normalizeZero(Math.round(scaled + Math.sign(scaled) * Math.abs(scaled) * 1e-12) / 100);
 }
 
 export function roundForeign(value: number): number {
-  return Math.round((value + Number.EPSILON) * 10000) / 10000;
+  const scaled = value * 10000;
+  return normalizeZero(Math.round(scaled + Math.sign(scaled) * Math.abs(scaled) * 1e-12) / 10000);
+}
+
+function floorForeign(value: number): number {
+  const scaled = value * 10000;
+  return normalizeZero(Math.floor(scaled + Math.abs(scaled) * 1e-12) / 10000);
+}
+
+function ceilForeign(value: number): number {
+  const scaled = value * 10000;
+  return normalizeZero(Math.ceil(scaled - Math.abs(scaled) * 1e-12) / 10000);
 }
 
 export interface ExchangeInput {
@@ -61,48 +77,72 @@ export function calculateExchange(input: ExchangeInput): ExchangeOutcome {
   }
 
   const pctRatio = percentFee / 100;
-  let foreignRaw = 0;
-  let grossRaw = 0;
-  let percentFeeRaw = 0;
-  let netRaw = 0;
+  const fixedFeeRounded = roundUzs(fixedFeeUzs);
+  let foreignAmount = 0;
+  let grossUzs = 0;
+  let percentFeeUzs = 0;
+  let totalFeeUzs = 0;
+  let netUzs = 0;
 
   if (direction === 'buyForeign') {
     if (mode === 'direct') {
       // Customer wants `amount` units of foreign currency -> pays UZS (gross + fees).
-      foreignRaw = amount;
-      grossRaw = amount * bankRate;
-      percentFeeRaw = grossRaw * pctRatio;
-      netRaw = grossRaw + percentFeeRaw + fixedFeeUzs;
+      foreignAmount = roundForeign(amount);
+      if (!(foreignAmount > 0)) return {ok: false, error: 'invalidInput'};
+      grossUzs = roundUzs(foreignAmount * bankRate);
+      percentFeeUzs = roundUzs(grossUzs * pctRatio);
+      totalFeeUzs = roundUzs(percentFeeUzs + fixedFeeRounded);
+      netUzs = roundUzs(grossUzs + totalFeeUzs);
     } else {
-      // Customer has `amount` UZS total budget -> receives foreign currency after fees.
-      netRaw = amount;
-      const available = amount - fixedFeeUzs;
+      // Customer has `amount` UZS total budget -> receives foreign currency after fees without exceeding budget.
+      const budgetUzs = roundUzs(amount);
+      const available = budgetUzs - fixedFeeRounded;
       if (!(available > 0)) return {ok: false, error: 'feesExceedAmount'};
-      grossRaw = available / (1 + pctRatio);
-      percentFeeRaw = available - grossRaw;
-      foreignRaw = grossRaw / bankRate;
+      let grossEstimate = available / (1 + pctRatio);
+      foreignAmount = floorForeign(grossEstimate / bankRate);
+      for (let i = 0; i < 4 && foreignAmount > 0; i++) {
+        grossUzs = roundUzs(foreignAmount * bankRate);
+        percentFeeUzs = roundUzs(grossUzs * pctRatio);
+        totalFeeUzs = roundUzs(percentFeeUzs + fixedFeeRounded);
+        netUzs = roundUzs(grossUzs + totalFeeUzs);
+        if (netUzs <= budgetUzs) break;
+        const excess = netUzs - budgetUzs;
+        const step = Math.max(0.0001, (excess / (1 + pctRatio)) / bankRate);
+        foreignAmount = floorForeign(Math.max(0, foreignAmount - step));
+      }
+      if (!(foreignAmount > 0)) return {ok: false, error: 'feesExceedAmount'};
     }
   } else {
     if (mode === 'direct') {
       // Customer sells `amount` units of foreign currency -> receives UZS (gross - fees).
-      foreignRaw = amount;
-      grossRaw = amount * bankRate;
-      percentFeeRaw = grossRaw * pctRatio;
-      netRaw = grossRaw - percentFeeRaw - fixedFeeUzs;
-      if (!(netRaw > 0)) return {ok: false, error: 'feesExceedAmount'};
+      foreignAmount = roundForeign(amount);
+      if (!(foreignAmount > 0)) return {ok: false, error: 'invalidInput'};
+      grossUzs = roundUzs(foreignAmount * bankRate);
+      percentFeeUzs = roundUzs(grossUzs * pctRatio);
+      totalFeeUzs = roundUzs(percentFeeUzs + fixedFeeRounded);
+      netUzs = roundUzs(grossUzs - totalFeeUzs);
+      if (!(netUzs > 0)) return {ok: false, error: 'feesExceedAmount'};
     } else {
-      // Customer wants `amount` net UZS payout -> calculates foreign currency needed.
-      netRaw = amount;
-      grossRaw = (amount + fixedFeeUzs) / (1 - pctRatio);
-      percentFeeRaw = grossRaw * pctRatio;
-      foreignRaw = grossRaw / bankRate;
+      // Customer wants `amount` net UZS payout -> calculates foreign currency needed to reach at least target payout.
+      const targetNetUzs = roundUzs(amount);
+      const grossEstimate = (targetNetUzs + fixedFeeRounded) / (1 - pctRatio);
+      foreignAmount = ceilForeign(grossEstimate / bankRate);
+      for (let i = 0; i < 4; i++) {
+        grossUzs = roundUzs(foreignAmount * bankRate);
+        percentFeeUzs = roundUzs(grossUzs * pctRatio);
+        totalFeeUzs = roundUzs(percentFeeUzs + fixedFeeRounded);
+        netUzs = roundUzs(grossUzs - totalFeeUzs);
+        if (netUzs >= targetNetUzs) break;
+        const deficit = targetNetUzs - netUzs;
+        const step = Math.max(0.0001, (deficit / (1 - pctRatio)) / bankRate);
+        foreignAmount = ceilForeign(foreignAmount + step);
+      }
     }
   }
 
-  const totalFeeRaw = percentFeeRaw + fixedFeeUzs;
-  const effectiveRate = netRaw / foreignRaw;
-  if (!Number.isFinite(foreignRaw) || !Number.isFinite(netRaw) || !Number.isFinite(effectiveRate) ||
-      !(foreignRaw > 0) || !(netRaw > 0) || netRaw > MAX_RESULT || foreignRaw > MAX_RESULT) {
+  const rawEffectiveRate = netUzs / foreignAmount;
+  if (!Number.isFinite(foreignAmount) || !Number.isFinite(netUzs) || !Number.isFinite(rawEffectiveRate) ||
+      !(foreignAmount > 0) || !(netUzs > 0) || netUzs > MAX_RESULT || foreignAmount > MAX_RESULT) {
     return {ok: false, error: 'overflow'};
   }
 
@@ -114,23 +154,22 @@ export function calculateExchange(input: ExchangeInput): ExchangeOutcome {
     const unit = unitRate(cbuRate);
     if (Number.isFinite(unit) && unit > 0) {
       cbuUnitRate = unit;
-      const cbuEq = foreignRaw * unit;
-      cbuEquivalentUzs = roundUzs(cbuEq);
-      diffVsCbuUzs = roundUzs(netRaw - cbuEq);
-      diffVsCbuPct = Math.round((((effectiveRate - unit) / unit) * 100) * 100) / 100;
+      cbuEquivalentUzs = roundUzs(foreignAmount * unit);
+      diffVsCbuUzs = roundUzs(netUzs - cbuEquivalentUzs);
+      diffVsCbuPct = normalizeZero(Math.round((((rawEffectiveRate - unit) / unit) * 100) * 100) / 100);
     }
   }
 
   return {
     ok: true,
     bankRate,
-    foreignAmount: roundForeign(foreignRaw),
-    grossUzs: roundUzs(grossRaw),
-    percentFeeUzs: roundUzs(percentFeeRaw),
-    fixedFeeUzs: roundUzs(fixedFeeUzs),
-    totalFeeUzs: roundUzs(totalFeeRaw),
-    netUzs: roundUzs(netRaw),
-    effectiveRate: roundUzs(effectiveRate),
+    foreignAmount,
+    grossUzs,
+    percentFeeUzs,
+    fixedFeeUzs: fixedFeeRounded,
+    totalFeeUzs,
+    netUzs,
+    effectiveRate: rawEffectiveRate < 10 ? roundForeign(rawEffectiveRate) : roundUzs(rawEffectiveRate),
     cbuUnitRate,
     cbuEquivalentUzs,
     diffVsCbuUzs,
@@ -158,6 +197,8 @@ export function compareBankSavings(params: {
   nowMs: number;
 }): SavingsComparison | null {
   const {selectedQuote, comparableQuotes, direction, mode, amount, fixedFeeUzs, percentFee, nowMs} = params;
+  if (!isQuoteComparableFresh(selectedQuote, nowMs)) return null;
+
   const selectedOutcome = calculateExchange({quote: selectedQuote, direction, mode, amount, fixedFeeUzs, percentFee});
   if (!selectedOutcome.ok) return null;
 
@@ -181,20 +222,20 @@ export function compareBankSavings(params: {
     if (better) best = item;
   }
 
-  const isSelectedBest = best.quote.bankId === selectedQuote.bankId;
   const savingsUzs = direction === 'buyForeign'
     ? roundUzs(Math.max(0, selectedOutcome.netUzs - best.result.netUzs))
     : roundUzs(Math.max(0, best.result.netUzs - selectedOutcome.netUzs));
   const savingsForeign = direction === 'buyForeign'
     ? roundForeign(Math.max(0, best.result.foreignAmount - selectedOutcome.foreignAmount))
     : roundForeign(Math.max(0, selectedOutcome.foreignAmount - best.result.foreignAmount));
+  const isSelectedBest = mode === 'direct' ? savingsUzs === 0 : savingsForeign === 0;
 
   return {
     comparableCount: evaluated.length,
-    bestBankId: best.quote.bankId,
-    bestBankName: best.quote.bankName,
+    bestBankId: isSelectedBest ? selectedQuote.bankId : best.quote.bankId,
+    bestBankName: isSelectedBest ? selectedQuote.bankName : best.quote.bankName,
     isSelectedBest,
-    savingsUzs,
-    savingsForeign,
+    savingsUzs: isSelectedBest ? 0 : savingsUzs,
+    savingsForeign: isSelectedBest ? 0 : savingsForeign,
   };
 }
