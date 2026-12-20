@@ -1,5 +1,15 @@
 # История изменений
 
+## 2.0.0 · Release Candidate
+
+- **Миграция пакета на `io.github.deusrava.uzrates` (`versionCode 16`):**
+  - `applicationId` изменён с `com.temprn` на `io.github.deusrava.uzrates` при сохранении `namespace "com.temprn"`; приложение устанавливается отдельно рядом с прежним Preview-пакетом `com.temprn` без затрагивания его данных.
+  - Удалены неиспользуемые транзитивные `android.permission.FOREGROUND_SERVICE` и `androidx.work.impl.foreground.SystemForegroundService` через `tools:node="remove"` (подтверждено по итоговому release-манифесту).
+  - Добавлена безопасная внешняя конфигурация подписи `release` через `android/keystore.properties` (в `.gitignore`) или переменные окружения `UZRATES_STORE_FILE` / `UZRATES_STORE_PASSWORD` / `UZRATES_KEY_ALIAS` / `UZRATES_KEY_PASSWORD` без хранения ключей и паролей в Git.
+- **Сборки и документация Google Play:**
+  - Собран multi-ABI Release AAB (`40.24 MiB`, 52 библиотеки по 4 ABI, подтверждено 16 КБ выравнивание ELF и Hermes) и отдельный ARM64 Preview APK (`17.80 MiB`) для проверки на устройстве рядом с `com.temprn`.
+  - Подготовлен пакет документов Google Play в `docs/google-play/`: политика конфиденциальности (RU/UZ/EN), черновик Data Safety, описания магазина и release notes (RU/UZ/EN), чек-лист ассетов, ручной релизный чек-лист и инструкция по генерации/резервному копированию upload key.
+
 ## 1.9.4 · Preview
 
 - **Фаза 3 стабилизации и предрелизная регрессия (`P3-1`–`P3-3`):**

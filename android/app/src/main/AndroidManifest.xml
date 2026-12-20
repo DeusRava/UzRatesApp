@@ -1,7 +1,10 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- CbuSyncWorker does not use setForeground(); remove WorkManager's unused transitive FGS permission. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove" />
 
     <application
       android:name=".MainApplication"
@@ -54,5 +57,9 @@
             android:name="android.appwidget.provider"
             android:resource="@xml/widget_extended_info" />
       </receiver>
+
+      <service
+        android:name="androidx.work.impl.foreground.SystemForegroundService"
+        tools:node="remove" />
     </application>
 </manifest>

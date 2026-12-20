@@ -330,7 +330,7 @@ object AlertEngine {
     }
 
     val intent = Intent(context, MainActivity::class.java).apply {
-      action = "com.temprn.OPEN_ALERT_$ruleId"
+      action = "${context.packageName}.OPEN_ALERT_$ruleId"
       flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
       putExtra(MainActivity.EXTRA_OPEN_CURRENCY, code)
     }

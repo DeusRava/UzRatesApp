@@ -1,8 +1,21 @@
+import java.util.Properties
+
 apply plugin: "com.android.application"
 
 apply plugin: "com.facebook.react"
 
 react { autolinkLibrariesWithApp() }
+
+def releaseSigningProps = new Properties()
+def keystorePropsFile = rootProject.file("keystore.properties")
+if (keystorePropsFile.exists()) {
+    keystorePropsFile.withInputStream { releaseSigningProps.load(it) }
+}
+def releaseStoreFilePath = releaseSigningProps.getProperty("storeFile") ?: System.getenv("UZRATES_STORE_FILE")
+def releaseStorePassword = releaseSigningProps.getProperty("storePassword") ?: System.getenv("UZRATES_STORE_PASSWORD")
+def releaseKeyAlias = releaseSigningProps.getProperty("keyAlias") ?: System.getenv("UZRATES_KEY_ALIAS")
+def releaseKeyPassword = releaseSigningProps.getProperty("keyPassword") ?: System.getenv("UZRATES_KEY_PASSWORD")
+def hasReleaseSigning = releaseStoreFilePath && releaseStorePassword && releaseKeyAlias && releaseKeyPassword && file(releaseStoreFilePath).exists()
 
 android {
     ndkVersion rootProject.ext.ndkVersion
@@ -10,17 +23,30 @@ android {
     buildToolsVersion rootProject.ext.buildToolsVersion
     namespace "com.temprn"
     defaultConfig {
-        applicationId "com.temprn"
+        applicationId "io.github.deusrava.uzrates"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 15
-        versionName "1.9.4"
+        versionCode 16
+        versionName "2.0.0"
+    }
+    signingConfigs {
+        if (hasReleaseSigning) {
+            release {
+                storeFile file(releaseStoreFilePath)
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+            }
+        }
     }
     buildTypes {
         release {
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
         }
         preview {
             initWith release

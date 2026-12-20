@@ -1,19 +1,29 @@
 # Готовность к Google Play
 
-## Пакет и подпись
+## Пакет и подпись (обновлено для v2.0.0 RC)
 
-Рабочий пакет остаётся com.temprn. Сохранить его разумно, если уже есть опубликованная карточка с этим ID или требуется обновить существующую установку. В старом CI был также com.uzratesapp. Для первой публикации, если нет обязательств перед существующими установками, кандидат — io.github.deusrava.uzrates. Проверить доступность в Play Console и согласовать отдельно. Смена ID создаст отдельную установку и отдельное хранилище Android. По публичным страницам GitHub исходный APK для сравнения пока не получен. Одного совпадения applicationId недостаточно для обновления.
+В `dev/v2.0.0` (`versionCode 16`) `applicationId` переведён на **`io.github.deusrava.uzrates`** с сохранением `namespace "com.temprn"` и Kotlin-пакета `com.temprn`. Новое приложение устанавливается отдельно рядом с прежним Preview-пакетом `com.temprn` (подтверждено на `android-test-device` без удаления `com.temprn`).
 
-Preview использует локальный debug-ключ. Для публикации нужен подписанный AAB и отдельный upload key. Play App Signing подписывает доставляемые APK ключом приложения. Если нужно обновить APK, который ранее доставлялся напрямую, проверяйте преемственность сертификата подписи приложения. Секреты хранить вне Git. См. [Android App Signing](https://developer.android.com/studio/publish/app-signing).
+В `android/app/build.gradle` добавлена внешняя конфигурация `signingConfigs.release`, читающая параметры из gitignored-файла `android/keystore.properties` или переменных окружения (`UZRATES_STORE_FILE`, `UZRATES_STORE_PASSWORD`, `UZRATES_KEY_ALIAS`, `UZRATES_KEY_PASSWORD`). Без этих параметров `bundleRelease` собирает неподписанный AAB. Постоянный upload key и пароли в репозитории не создаются и не хранятся; пошаговая инструкция по генерации и резервному копированию приведена в [docs/google-play/RELEASE-CHECKLIST.md](google-play/RELEASE-CHECKLIST.md).
+
+## Пакет документов Google Play
+
+- Политика конфиденциальности (RU / UZ латиница / EN): [docs/google-play/PRIVACY-POLICY.md](google-play/PRIVACY-POLICY.md)
+- Черновик анкеты Data Safety (по фактическим потокам данных): [docs/google-play/DATA-SAFETY.md](google-play/DATA-SAFETY.md)
+- Описания магазина, release notes и чек-лист ассетов: [docs/google-play/STORE-LISTING.md](google-play/STORE-LISTING.md)
+- Ручной чек-лист релиза и инструкция по upload key: [docs/google-play/RELEASE-CHECKLIST.md](google-play/RELEASE-CHECKLIST.md)
 
 ## Технические проверки
 
 - [Target API Google Play](https://developer.android.com/google/play/requirements/target-sdk) требует API 36 для новых приложений и обновлений. Устаревшие версии Android ограничены новым минимумом API 24.
 - [16 КБ](https://developer.android.com/guide/practices/page-sizes) требуют совместимых ELF и упаковки APK, получаемых из AAB. Результаты проверки артефактов приведены в TEST-REPORT.md.
-- **Разрешения в итоговом манифесте (`preview` / `release`):**
-  - Объявлены приложением: `INTERNET`, `POST_NOTIFICATIONS` (Android 13+, запрашивается по требованию при включении оповещений).
-  - Транзитивно добавлены `androidx.work:work-runtime-ktx:2.10.0`: `WAKE_LOCK`, `ACCESS_NETWORK_STATE`, `RECEIVE_BOOT_COMPLETED`, `FOREGROUND_SERVICE`.
-  - **Оценка `FOREGROUND_SERVICE`:** приложение **не** использует foreground-сервисы (`setForeground()` не вызывается в `CbuSyncWorker`). Перед загрузкой в Google Play (Фаза 4 Release Gate) рекомендуется удалить `FOREGROUND_SERVICE` через `tools:node="remove"` (и проверить `SystemForegroundService`) во избежание вопросов Foreground Service Policy на API 34+.
+- **Проверка Release AAB (`v2.0.0`, `versionCode 16`, `io.github.deusrava.uzrates`):**
+  - `bundletool 1.18.3` (`SHA-256: a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29`) `validate` — **PASS**; `dump config` подтвердил `uncompressNativeLibraries.alignment = PAGE_ALIGNMENT_16K`; `dump manifest` подтвердил отсутствие `FOREGROUND_SERVICE` и `SystemForegroundService`.
+  - `scripts/verify-android.py` подтвердил 16 КБ выравнивание ELF для 64-bit (`arm64-v8a`, `x86_64`) и 4 КБ для 32-bit (`armeabi-v7a`, `x86`) по всем 52 библиотекам + непустой Hermes-бандл.
+  - `bundletool build-apks` + `install-apks` (временная debug-подпись для устройства `android-test-device`): оценка сжатой загрузки `7 424 011` байт (`7.08 MiB`), установка и холодный запуск `185 ms` (`PID=22492`, 0 крэшей) рядом с `com.temprn` без перезаписи.
+- **Разрешения в итоговом release-манифесте (`v2.0.0`, `io.github.deusrava.uzrates`):**
+  - `INTERNET`, `POST_NOTIFICATIONS` (Android 13+, опционально), `WAKE_LOCK`, `ACCESS_NETWORK_STATE`, `RECEIVE_BOOT_COMPLETED`.
+  - Транзитивные `FOREGROUND_SERVICE` и `SystemForegroundService` (из `work-runtime-ktx:2.10.0`) **удалены** через `tools:node="remove"` и отсутствуют в итоговом release-манифесте (`CbuSyncWorker` не использует `setForeground()`).
 - **Внешние HTTPS-источники и Data Safety:** все расчёты и суммы остаются на устройстве; рекламы, аналитики и аккаунтов нет. Приложение выполняет HTTPS GET-запросы к 4 публичным официальным источникам: `cbu.uz` (включая фоновый WorkManager при активных виджетах/оповещениях), `api-dbo.hamkorbank.uz`, `sqb.uz`, `xb.uz`, передавая только стандартные сетевые метаданные (IP/User-Agent). Отразить все 4 источника в политике конфиденциальности и декларации [Data Safety](https://support.google.com/googleplay/android-developer/answer/10787469).
 
 ## До загрузки

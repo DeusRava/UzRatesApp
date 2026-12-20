@@ -1,43 +1,51 @@
-# UzRatesApp 1.9.4 · передача (Фаза 3 и итоговая предрелизная регрессия)
+# UzRatesApp 2.0.0 RC · передача (Release Candidate)
 
 ## Рабочее дерево
 
 - Проект `<repo-root>`.
-- `v1.9.3` зафиксирован локальным коммитом `85d02c6` в ветке `dev/v1.9.3` (без тега и push).
-- Разработка `v1.9.4` ведётся в ветке `dev/v1.9.4` (изменения Фазы 3 и отчёт регрессии в рабочем дереве, без тега и push).
+- `v1.9.4` зафиксирован локальным коммитом `970970e` в ветке `dev/v1.9.4` (без тега и push).
+- Release Candidate `v2.0.0` (`versionCode 16`) зафиксирован локальным коммитом в ветке `dev/v2.0.0` (без тега, без push и без генерации постоянных ключей).
 
-## Завершено в v1.9.4 (Фаза 3 · P3-1–P3-3 и предрелизная регрессия)
+## Завершено в v2.0.0 RC
 
-- **Сопровождаемость (`P3-1`–`P3-3`)**:
-  - Вынесена единая `bounded` в [api.ts](../src/utils/api.ts) и переиспользована в [banks.ts](../src/utils/banks.ts) и [history.ts](../src/utils/history.ts).
-  - Удалены неиспользуемые `banks.fetchedTimeNote` ([i18n.ts](../src/utils/i18n.ts)) и `KEY_THEME` ([NativeStore.kt](../android/app/src/main/java/com/temprn/NativeStore.kt)).
-  - Актуализированы [ARCHITECTURE.md](../ARCHITECTURE.md) и [GOOGLE-PLAY-READINESS.md](GOOGLE-PLAY-READINESS.md).
-- **Итоговый отчёт регрессии**: создан [docs/testing/FINAL-REGRESSION.md](testing/FINAL-REGRESSION.md) со статусами `PASS` / `BLOCKED` / `NOT TESTED` и доказательствами по функциональности, нативной надёжности, безопасности, производительности и доступности.
+- **Миграция `applicationId` и манифест** ([build.gradle](../android/app/build.gradle), [AndroidManifest.xml](../android/app/src/main/AndroidManifest.xml), [BackgroundSync.kt](../android/app/src/main/java/com/temprn/BackgroundSync.kt), [RateWidgets.kt](../android/app/src/main/java/com/temprn/RateWidgets.kt)):
+  - `applicationId` переведён на `io.github.deusrava.uzrates` при сохранении `namespace "com.temprn"`. Приложение устанавливается отдельно рядом с `com.temprn` без затрагивания его данных.
+  - Удалены неиспользуемые транзитивные `FOREGROUND_SERVICE` и `SystemForegroundService` через `tools:node="remove"`; проверен итоговый release-манифест (`package="io.github.deusrava.uzrates"`, `versionCode="16"`, `versionName="2.0.0"`, `authorities="io.github.deusrava.uzrates.androidx-startup"`, `allowBackup="false"`, `extractNativeLibs="false"`).
+- **Конфигурация подписи** ([build.gradle](../android/app/build.gradle), [.gitignore](../.gitignore)):
+  - Добавлена внешняя `signingConfigs.release` через `android/keystore.properties` (добавлен в `.gitignore`) или переменные окружения `UZRATES_STORE_FILE` / `UZRATES_STORE_PASSWORD` / `UZRATES_KEY_ALIAS` / `UZRATES_KEY_PASSWORD`. Без ключей `bundleRelease` собирает неподписанный AAB.
+- **Документация Google Play** ([docs/google-play/](google-play/)):
+  - [PRIVACY-POLICY.md](google-play/PRIVACY-POLICY.md) (RU, UZ латиница, EN)
+  - [DATA-SAFETY.md](google-play/DATA-SAFETY.md) (по фактическим потокам данных и 4 HTTPS-источникам)
+  - [STORE-LISTING.md](google-play/STORE-LISTING.md) (описания, release notes, чек-лист ассетов)
+  - [RELEASE-CHECKLIST.md](google-play/RELEASE-CHECKLIST.md) (ручной чек-лист + генерация/бэкап/восстановление upload key)
 
-## Проверки и APK
+## Артефакты и проверки
 
-- `npm.cmd run check`: TypeScript (`tsc --noEmit`), ESLint и `41/41` тестов Node (`tests/rates.test.cjs`) — PASS.
+- `npm.cmd run check`: TypeScript (`tsc --noEmit`), ESLint и `41/41` тестов Node — PASS.
 - Kotlin JVM Unit Tests (`:app:testDebugUnitTest`): `7/7` PASS.
-- `npm audit --omit=dev` и `npm audit --audit-level=high`: `0` уязвимостей.
-- `git diff --check`: PASS.
-- ARM64 Preview APK (версия `1.9.4`, `versionCode 15`, `com.temprn`):
-  - Путь: `android\app\build\outputs\apk\arm64-preview\UzRates-1.9.4-arm64-v8a.apk`
-  - Размер: `18 668 021` байт (`17.80 MiB` < `20 MiB`)
-  - SHA-256: `C2D8225F2DA70133B957315E2EB7D9028C594BA96F1390184AC8047868285C41`
-  - `verify-android.py --arm64-only`: `{'arm64-v8a': 13}` (PASS); `zipalign -c -P 16 4`: PASS; `apksigner verify --print-certs`: PASS (`9866aed2...`).
-- **Проверка и замеры на устройстве (`android-test-device`, `arm64-v8a-device`)**:
-  - `adb install -r` поверх `v1.9.3`: `Success` (`versionName=1.9.4`, `versionCode=15`, данные сохранены).
-  - Холодный запуск (4 нормальных замера `144, 156, 161, 171 ms` + `170 ms` при `2.0`): медиана `158.5 ms` (`161 ms` по всем 5), `p95 = 171 ms`.
-  - Кадры (`gfxinfo`): `119` кадров, `Janky frames: 2 (1.68%)`, `p50=7ms`, `p95=17ms`, `p99=44ms`.
-  - Память (`meminfo`): `TOTAL PSS = 115 510 KB` (~`112.8 MiB`).
-  - Ошибки Fabric/JS/crash (`logcat`): `0` ошибок, `logcat -b crash -d` пуст.
-  - Исходный масштаб шрифта устройства `0.9` восстановлен после теста `2.0`.
+- **Multi-ABI Release AAB (неподписанный, готов к подписи upload key):**
+  - Путь: `android\app\build\outputs\bundle\release\app-release.aab`
+  - Размер: `42 199 084` байт (`40.24 MiB`)
+  - SHA-256: `ECE50E5EC9E114016B7EA6AE15D24676EFAB0E19F582D0E91CEC5141879A075B`
+  - `scripts/verify-android.py`: `{'arm64-v8a': 13, 'armeabi-v7a': 13, 'x86': 13, 'x86_64': 13}` (52 библиотеки, 16 КБ ELF для 64-bit, Hermes-бандл OK).
+  - `bundletool 1.18.3` (официальный релиз Google, проверен `SHA-256: a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29`):
+    - `bundletool validate`: **PASS** (`exit 0`).
+    - `bundletool dump config`: `uncompressNativeLibraries.alignment = PAGE_ALIGNMENT_16K` (PASS).
+    - `bundletool dump manifest`: `io.github.deusrava.uzrates`, `versionCode=16`, `versionName=2.0.0`, без `FOREGROUND_SERVICE` и `SystemForegroundService`.
+    - `bundletool build-apks --connected-device` (временная debug-подпись) + `get-size total`: `7 424 011` байт (`7.08 MiB`); все 4 split APK (`base-master`, `base-arm64_v8a`, `base-ru`, `base-xxhdpi`) прошли `zipalign -c -P 16 4` (`0` ошибок).
+    - `bundletool install-apks` на `android-test-device`: **PASS** (`com.temprn` не затронут), холодный запуск `io.github.deusrava.uzrates/com.temprn.MainActivity` — `185 ms` (`PID=22492`, `logcat -b crash -d` пуст).
+- **ARM64 Preview APK (для проверки на устройстве, `io.github.deusrava.uzrates`):**
+  - Путь: `android\app\build\outputs\apk\arm64-preview\UzRates-2.0.0-arm64-v8a.apk`
+  - Размер: `18 667 913` байт (`17.80 MiB`)
+  - SHA-256: `8653E2FE6069FB25323AC0D5A1C8E042C434B433F90AA6885D459D602AD3A2E9`
+  - `verify-android.py --arm64-only`: `{'arm64-v8a': 13}` (PASS); `zipalign -c -P 16 4`: PASS; `apksigner verify`: PASS (`9866aed2...`).
+- **Проверка на устройстве (`android-test-device`, `arm64-v8a-device`):**
+  - Установлен рядом с `com.temprn` (оба пакета активны, `com.temprn` не удалялся).
+  - Виджет-провайдеры зарегистрированы под новым пакетом: `io.github.deusrava.uzrates/com.temprn.CompactRateWidgetProvider` и `ExtendedRatesWidgetProvider`.
+  - Холодный запуск (`178 ms`), cold/warm/invalid deep links и `WidgetConfigActivity` (`appWidgetId=999999`) — без крэшей (`logcat -b crash -d` пуст).
 
-## Вердикт готовности и оставшиеся блокеры (Фаза 4 — Release Gate)
+## Оставшиеся шаги до публикации в Google Play
 
-**Google Play: NO-GO** (внутренний Preview готов; для публикации в Play требуется закрыть Фазу 4):
-1. Утвердить `applicationId` (`com.temprn` vs `io.github.deusrava.uzrates`).
-2. Настроить Play App Signing и upload key вне Git, собрать и проверить multi-ABI `release` AAB (`bundletool validate` + 16 КБ).
-3. Удалить транзитивное `FOREGROUND_SERVICE` через `tools:node="remove"` (не используется `CbuSyncWorker`) и перепроверить на устройстве.
-4. Завершить ручные проверки на устройстве (`NOT TESTED` в `FINAL-REGRESSION.md`: TalkBack, интерактивные модалки при 200% + клавиатура, виджеты с рабочего стола, Doze/офлайн).
-5. Опубликовать Privacy Policy и заполнить Data Safety для всех 4 HTTPS-источников.
+1. Сгенерировать upload key по [RELEASE-CHECKLIST.md](google-play/RELEASE-CHECKLIST.md) (вне Git) и собрать подписанный `app-release.aab`.
+2. Пройти ручной чек-лист на устройстве (TalkBack, модалки при 200%, реальные виджеты, Doze/офлайн).
+3. Подготовить графические ассеты (`512×512`, `1024×500`, скриншоты), опубликовать URL политики конфиденциальности и загрузить подписанный AAB в Internal / Closed Testing Google Play Console.
