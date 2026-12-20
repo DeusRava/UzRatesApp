@@ -10,8 +10,11 @@ Preview использует локальный debug-ключ. Для публ�
 
 - [Target API Google Play](https://developer.android.com/google/play/requirements/target-sdk) требует API 36 для новых приложений и обновлений. Устаревшие версии Android ограничены новым минимумом API 24.
 - [16 КБ](https://developer.android.com/guide/practices/page-sizes) требуют совместимых ELF и упаковки APK, получаемых из AAB. Результаты проверки артефактов приведены в TEST-REPORT.md.
-- Конфигурация приложения содержит разрешение INTERNET. Проверка итогового манифеста нужна для разрешений, добавленных зависимостями.
-- Суммы вычисляются локально. У приложения нет учётных записей, рекламы и SDK аналитики. HTTPS-запросы к ЦБ раскрывают серверу сетевые метаданные. Описать поведение в политике приватности и заполнить декларацию [Data Safety](https://support.google.com/googleplay/android-developer/answer/10787469).
+- **Разрешения в итоговом манифесте (`preview` / `release`):**
+  - Объявлены приложением: `INTERNET`, `POST_NOTIFICATIONS` (Android 13+, запрашивается по требованию при включении оповещений).
+  - Транзитивно добавлены `androidx.work:work-runtime-ktx:2.10.0`: `WAKE_LOCK`, `ACCESS_NETWORK_STATE`, `RECEIVE_BOOT_COMPLETED`, `FOREGROUND_SERVICE`.
+  - **Оценка `FOREGROUND_SERVICE`:** приложение **не** использует foreground-сервисы (`setForeground()` не вызывается в `CbuSyncWorker`). Перед загрузкой в Google Play (Фаза 4 Release Gate) рекомендуется удалить `FOREGROUND_SERVICE` через `tools:node="remove"` (и проверить `SystemForegroundService`) во избежание вопросов Foreground Service Policy на API 34+.
+- **Внешние HTTPS-источники и Data Safety:** все расчёты и суммы остаются на устройстве; рекламы, аналитики и аккаунтов нет. Приложение выполняет HTTPS GET-запросы к 4 публичным официальным источникам: `cbu.uz` (включая фоновый WorkManager при активных виджетах/оповещениях), `api-dbo.hamkorbank.uz`, `sqb.uz`, `xb.uz`, передавая только стандартные сетевые метаданные (IP/User-Agent). Отразить все 4 источника в политике конфиденциальности и декларации [Data Safety](https://support.google.com/googleplay/android-developer/answer/10787469).
 
 ## До загрузки
 

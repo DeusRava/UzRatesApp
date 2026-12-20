@@ -1,4 +1,4 @@
-import type {Rate} from './api.ts';
+import {bounded, type Rate} from './api.ts';
 
 export type HistoryPeriod = '7D' | '30D' | '3M' | '6M' | '1Y';
 export const HISTORY_PERIODS: readonly HistoryPeriod[] = ['7D', '30D', '3M', '6M', '1Y'];
@@ -169,20 +169,6 @@ export function computeHistoryStats(points: HistoryPoint[]): HistoryStats | null
     absChange,
     pctChange: pctChange !== null && Number.isFinite(pctChange) ? pctChange : null,
   };
-}
-
-async function bounded<T>(work: Promise<T>, ms: number, controller?: AbortController): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([work, new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
-        reject(Error('Timeout'));
-        controller?.abort();
-      }, ms);
-    })]);
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
-  }
 }
 
 export function pruneCoveredPeriods(

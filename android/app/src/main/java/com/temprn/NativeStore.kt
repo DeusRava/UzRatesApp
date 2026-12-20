@@ -31,7 +31,6 @@ object NativeStore {
   private const val KEY_RATES = "rates_snapshot_json"
   private const val KEY_ALERTS = "alerts_json"
   private const val KEY_LANGUAGE = "language"
-  private const val KEY_THEME = "theme"
   private const val KEY_BG_INTERVAL = "bg_interval_minutes"
   private const val KEY_SCHEDULED_INTERVAL = "bg_scheduled_interval_minutes"
 
@@ -283,10 +282,9 @@ object NativeStore {
     prefs(context).getString(KEY_ALERTS, "[]") ?: "[]"
   }
 
-  fun saveSettings(context: Context, language: String, theme: String, intervalMinutes: Int) = synchronized(lock) {
+  fun saveSettings(context: Context, language: String, @Suppress("UNUSED_PARAMETER") theme: String, intervalMinutes: Int) = synchronized(lock) {
     val editor = prefs(context).edit()
     if (language in VALID_LANGUAGES) editor.putString(KEY_LANGUAGE, language)
-    if (theme.isNotBlank()) editor.putString(KEY_THEME, theme)
     if (intervalMinutes in VALID_INTERVALS) editor.putInt(KEY_BG_INTERVAL, intervalMinutes)
     editor.commit()
   }

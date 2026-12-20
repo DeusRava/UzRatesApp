@@ -1,3 +1,5 @@
+import {bounded} from './api.ts';
+
 export type BankChannel = 'cash' | 'card' | 'noncash';
 export const BANK_CHANNELS: readonly BankChannel[] = ['cash', 'card', 'noncash'];
 export type BankSort = 'bestBuy' | 'bestSell' | 'bank';
@@ -355,20 +357,6 @@ export function availableBankCurrencies(quotes: BankQuote[], channel: BankChanne
     if (ib !== -1) return 1;
     return a.localeCompare(b);
   });
-}
-
-async function bounded<T>(work: Promise<T>, ms: number, controller?: AbortController): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  try {
-    return await Promise.race([work, new Promise<never>((_, reject) => {
-      timer = setTimeout(() => {
-        reject(Error('Timeout'));
-        controller?.abort();
-      }, ms);
-    })]);
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
-  }
 }
 
 export function sanitizeBankSnapshot(raw: unknown): BankSnapshot | null {

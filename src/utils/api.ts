@@ -129,7 +129,7 @@ type Storage = {
   setItem(key: string, value: string): Promise<void>;
 };
 
-async function bounded<T>(work: Promise<T>, ms: number, controller?: AbortController): Promise<T> {
+export async function bounded<T>(work: Promise<T>, ms: number, controller?: AbortController): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([work, new Promise<never>((_, reject) => {

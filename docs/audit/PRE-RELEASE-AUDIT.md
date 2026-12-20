@@ -421,7 +421,10 @@
 
 ## 5. Находки P3 — Сопровождаемость
 
-### P3-1 · Подтверждённый дефект · Мёртвый код и дублирование утилит
+### P3-1 · Исправлено в `dev/v1.9.4` (Фаза 3) · Мёртвый код и дублирование утилит
+
+- **Статус исправления:** **FIXED (v1.9.4, `dev/v1.9.4`)**
+  - **Доказательства:** Экспортирована общая `bounded` из `src/utils/api.ts` и переиспользована в `src/utils/banks.ts` и `src/utils/history.ts`; удалены неиспользуемые `banks.fetchedTimeNote` (`src/utils/i18n.ts`) и `KEY_THEME` (`NativeStore.kt`). `evaluateAlerts` сохранена и используется для паритетного тестирования по общей фикстуре `tests/fixtures/alert-parity.json`.
 
 - **Серьёзность:** P3 (Maintainability)
 - **Файлы и строки:**
@@ -434,7 +437,10 @@
 
 ---
 
-### P3-2 · Подтверждённый пробел · Полное отсутствие нативных Kotlin/Android-тестов и пробелы в JS-тестах
+### P3-2 · Исправлено в `dev/v1.9.1`–`dev/v1.9.4` (Фазы 1–3) · Полное отсутствие нативных Kotlin/Android-тестов и пробелы в JS-тестах
+
+- **Статус исправления:** **FIXED (v1.9.1–v1.9.4)**
+  - **Доказательства:** Добавлены JVM Kotlin unit-тесты (`android/app/src/test/java/com/temprn/NativeSyncAndAlertParityTest.kt`, `7/7 pass`), общая фикстура паритета (`tests/fixtures/alert-parity.json`) и расширен набор JS/TS тестов (`tests/rates.test.cjs`, `41/41 pass`).
 
 - **Серьёзность:** P3 (Maintainability / QA)
 - **Файлы и строки:** `tests/rates.test.cjs`, `android/app/src/` (отсутствует `src/test/`)
@@ -443,7 +449,10 @@
 
 ---
 
-### P3-3 · Подтверждённый дефект · Устаревшая документация и устаревший неподписанный release APK в `outputs/`
+### P3-3 · Исправлено в `dev/v1.9.4` (Фаза 3) · Устаревшая документация и устаревший неподписанный release APK в `outputs/`
+
+- **Статус исправления:** **FIXED (v1.9.4, `dev/v1.9.4`)**
+  - **Доказательства:** Актуализированы `ARCHITECTURE.md` (под v1.9: 4 вкладки, 4 HTTPS-источника, WorkManager, виджеты, оповещения, `NativeStore.lock`) и `docs/GOOGLE-PLAY-READINESS.md` (фактические разрешения, оценка `FOREGROUND_SERVICE` и 4 источника). Создан итоговый отчёт `docs/testing/FINAL-REGRESSION.md`.
 
 - **Серьёзность:** P3 (Maintainability / Documentation Accuracy)
 - **Файлы и строки:**
