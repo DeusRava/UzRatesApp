@@ -3,6 +3,7 @@ import {AppState, Keyboard, StatusBar, StyleSheet, View, useWindowDimensions} fr
 import {SafeAreaProvider, SafeAreaView, initialWindowMetrics} from 'react-native-safe-area-context';
 import {DarkTheme, DefaultTheme, NavigationContainer} from '@react-navigation/native';
 import {createBottomTabNavigator, type BottomTabBarProps} from '@react-navigation/bottom-tabs';
+import {PreferencesProvider, usePreferences} from './src/PreferencesContext';
 import {RatesProvider} from './src/RatesContext';
 import {ThemeProvider, useTheme} from './src/ThemeContext';
 import RatesScreen from './src/screens/RatesScreen';
@@ -13,14 +14,15 @@ import type {Tabs} from './src/navigation';
 import {appInfo} from './src/nativeInfo';
 
 const Tab = createBottomTabNavigator<Tabs>();
-const destinations = {
-  Rates: {label: 'Курсы', icon: 'rates'},
-  Converter: {label: 'Конвертер', icon: 'swap'},
-  Settings: {label: 'Настройки', icon: 'settings'},
+const tabIcons = {
+  Rates: 'rates',
+  Converter: 'swap',
+  Settings: 'settings',
 } as const;
 
 function TabBar({state, navigation}: BottomTabBarProps) {
   const {colors} = useTheme();
+  const {t} = usePreferences();
   const {width, fontScale} = useWindowDimensions();
   const [keyboardVisible, setKeyboardVisible] = useState(false);
   useEffect(() => {
@@ -36,7 +38,9 @@ function TabBar({state, navigation}: BottomTabBarProps) {
     <View style={styles.tabs} accessibilityRole="tablist">
       {state.routes.map((route, index) => {
         const selected = index === state.index;
-        const {label, icon} = destinations[route.name as keyof Tabs];
+        const routeName = route.name as keyof Tabs;
+        const label = t.tabs[routeName];
+        const icon = tabIcons[routeName];
         const color = selected ? colors.accent : colors.secondary;
         return <Action key={route.key} accessibilityRole="tab" accessibilityLabel={label}
           accessibilityState={{selected}}
@@ -57,6 +61,7 @@ function TabBar({state, navigation}: BottomTabBarProps) {
 
 function ThemedApp() {
   const {name, colors, ready, motionReduced} = useTheme();
+  const {ready: preferencesReady} = usePreferences();
   const dark = name !== 'light';
   useEffect(() => {
     appInfo?.setLightNavigation(!dark);
@@ -69,7 +74,7 @@ function ThemedApp() {
   return <SafeAreaView edges={['top', 'left', 'right']} style={[styles.app, {backgroundColor: colors.canvas}]}>
     <StatusBar barStyle={dark ? 'light-content' : 'dark-content'}/>
     <RatesProvider>
-      {ready && <NavigationContainer theme={{...base, colors: {
+      {ready && preferencesReady && <NavigationContainer theme={{...base, colors: {
         ...base.colors, background: colors.canvas, card: colors.surface,
         text: colors.text, border: colors.divider, primary: colors.accent, notification: colors.accent,
       }}}>
@@ -88,7 +93,9 @@ function ThemedApp() {
 
 export default function App() {
   return <SafeAreaProvider initialMetrics={initialWindowMetrics}>
-    <ThemeProvider><ThemedApp/></ThemeProvider>
+    <ThemeProvider>
+      <PreferencesProvider><ThemedApp/></PreferencesProvider>
+    </ThemeProvider>
   </SafeAreaProvider>;
 }
 

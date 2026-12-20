@@ -1,31 +1,40 @@
 import React, {createContext, useContext, useEffect, useRef, useState} from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import {usePreferences} from './PreferencesContext';
 import {announce, Status} from './ui';
 import {restoreRates, refreshRates, type Snapshot} from './utils/api';
 import {ratesStatus} from './utils/presentation';
 
+type MessageKey = '' | 'ratesLoadedUnsaved' | 'ratesFailedSaved' | 'ratesFailedLatest' | 'ratesFailedOffline';
+
 function useRatesState() {
+  const {t} = usePreferences();
   const [snapshot, setSnapshot] = useState<Snapshot>({rates: [], savedAt: 0});
   const [refreshing, setRefreshing] = useState(true);
-  const [message, setMessage] = useState('');
+  const [messageKey, setMessageKey] = useState<MessageKey>('');
   const [cached, setCached] = useState(false);
   const active = useRef(false);
+  const stringsRef = useRef(t);
+  stringsRef.current = t;
 
   async function load(previous: Snapshot, manual = false) {
     if (active.current) return;
     active.current = true;
     setRefreshing(true);
-    setMessage('');
+    setMessageKey('');
     try {
       const data = await refreshRates(AsyncStorage, previous.rates);
       setSnapshot(data);
       setCached(false);
-      if (!data.savedAt) setMessage('Курсы загружены, но не сохранены на устройстве');
-      if (manual) announce(data.savedAt ? 'Курсы обновлены' : 'Курсы загружены, но не сохранены на устройстве');
+      if (!data.savedAt) setMessageKey('ratesLoadedUnsaved');
+      if (manual) {
+        const s = stringsRef.current.common;
+        announce(data.savedAt ? s.ratesUpdated : s.ratesLoadedUnsaved);
+      }
     } catch {
-      setMessage(previous.rates.length
-        ? (cached || !manual ? 'Курсы не обновились. Показаны сохранённые данные' : 'Курсы не обновились. Показаны последние загруженные данные')
-        : 'Проверьте соединение или повторите позже');
+      setMessageKey(previous.rates.length
+        ? (cached || !manual ? 'ratesFailedSaved' : 'ratesFailedLatest')
+        : 'ratesFailedOffline');
     } finally {
       active.current = false;
       setRefreshing(false);
@@ -42,6 +51,7 @@ function useRatesState() {
     start();
   }, []);
 
+  const message = messageKey ? t.common[messageKey] : '';
   return {
     ...snapshot, lastRetrievedAt: snapshot.retrievedAt ?? snapshot.savedAt, refreshing,
     refresh: () => { if (!refreshing) return load(snapshot, true); }, cached, message,
@@ -63,7 +73,8 @@ export function useRates() {
 
 export function NoRates() {
   const {refreshing, refresh, message} = useRates();
+  const {t} = usePreferences();
   const loading = ratesStatus(false, refreshing, false, message) === 'loading';
-  return <Status loading={loading} title={loading ? 'Загружаем курсы' : 'Курсы недоступны'}
+  return <Status loading={loading} title={loading ? t.common.loadingRates : t.common.ratesUnavailable}
     message={loading ? undefined : message} onRetry={loading ? undefined : refresh}/>;
 }

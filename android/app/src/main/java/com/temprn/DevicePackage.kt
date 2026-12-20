@@ -24,9 +24,19 @@ class UzRatesDevice(private val context: ReactApplicationContext) :
   ReactContextBaseJavaModule(context) {
   override fun getName() = "UzRatesDevice"
 
+  private fun currentLocaleTag(): String =
+    context.resources.configuration.locales[0]?.toLanguageTag() ?: java.util.Locale.getDefault().toLanguageTag()
+
   @Suppress("DEPRECATION")
-  override fun getConstants(): Map<String, Any> =
-    mapOf("versionName" to (context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: ""))
+  override fun getConstants(): Map<String, Any> = mapOf(
+    "versionName" to (context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: ""),
+    "locale" to currentLocaleTag(),
+  )
+
+  @ReactMethod
+  fun getLocale(promise: Promise) {
+    promise.resolve(currentLocaleTag())
+  }
 
   @ReactMethod
   fun setLightNavigation(darkIcons: Boolean) {

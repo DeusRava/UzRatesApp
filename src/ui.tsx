@@ -4,6 +4,7 @@ import {
   Text, TextInput, View, type ImageSourcePropType, type PressableProps, type TextProps, type TextStyle, type ViewStyle,
 } from 'react-native';
 import {SafeAreaView} from 'react-native-safe-area-context';
+import {usePreferences} from './PreferencesContext';
 import {useTheme} from './ThemeContext';
 import {CURRENCY_TO_COUNTRY} from './utils/api';
 import {RADIUS, SPACING, TYPOGRAPHY} from './utils/theme';
@@ -50,8 +51,14 @@ const strokes = {
   search: [[12, 12, 18, 18]],
   close: [[5, 5, 15, 15], [15, 5, 5, 15]],
   chevron: [[5, 8, 10, 13], [10, 13, 15, 8]],
+  up: [[5, 12, 10, 7], [10, 7, 15, 12]],
+  down: [[5, 8, 10, 13], [10, 13, 15, 8]],
   forward: [[7, 5, 12, 10], [12, 10, 7, 15]],
   check: [[3, 10, 8, 15], [8, 15, 17, 5]],
+  star: [
+    [10, 3, 12, 7.5], [12, 7.5, 17, 8], [17, 8, 13.2, 11.2], [13.2, 11.2, 14.3, 16], [14.3, 16, 10, 13.4],
+    [10, 13.4, 5.7, 16], [5.7, 16, 6.8, 11.2], [6.8, 11.2, 3, 8], [3, 8, 8, 7.5], [8, 7.5, 10, 3],
+  ],
   copy: [],
 };
 
@@ -110,16 +117,17 @@ export function PageHeader({title, subtitle, right}: {title: string; subtitle?: 
 
 export function Search({value, onChange, autoFocus}: {value: string; onChange(value: string): void; autoFocus?: boolean}) {
   const {colors} = useTheme();
+  const {t} = usePreferences();
   const [focused, setFocused] = useState(false);
   return <View style={styles.search}>
     <View pointerEvents="none" style={[styles.searchOutline, {borderColor: focused ? colors.accent : colors.outline, backgroundColor: colors.surface}]}/>
     <Icon name="search" color={colors.secondary}/>
     <TextInput style={[TYPOGRAPHY.body, ui.grow, styles.searchInput, {color: colors.text}]}
-      accessibilityLabel="Код или название валюты" placeholder="Код или название валюты"
+      accessibilityLabel={t.common.searchPlaceholder} placeholder={t.common.searchPlaceholder}
       placeholderTextColor={colors.muted} selectionColor={colors.accent}
       value={value} onChangeText={onChange} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
       autoFocus={autoFocus} autoCorrect={false} returnKeyType="search"/>
-    {value ? <Action accessibilityLabel="Очистить поиск" onPress={() => onChange('')}>
+    {value ? <Action accessibilityLabel={t.common.clearSearch} onPress={() => onChange('')}>
       <Icon name="close" color={colors.secondary}/>
     </Action> : null}
   </View>;
@@ -129,6 +137,7 @@ export function Sheet({title, onClose, children, scroll = true, onShow}: React.P
   title: string; onClose: () => void; scroll?: boolean; onShow?: () => void;
 }>) {
   const {colors, motionReduced} = useTheme();
+  const {t} = usePreferences();
   return <Modal transparent animationType={motionReduced ? 'none' : 'fade'} onRequestClose={onClose}
     navigationBarTranslucent statusBarTranslucent onShow={onShow}>
     <View style={[styles.overlay, {backgroundColor: colors.scrim}]}>
@@ -136,7 +145,7 @@ export function Sheet({title, onClose, children, scroll = true, onShow}: React.P
       <SafeAreaView edges={['bottom', 'left', 'right']} style={[styles.sheet, {backgroundColor: colors.surface}]} accessibilityViewIsModal>
         <View style={ui.line}>
           <Label role="title" accessibilityRole="header" style={ui.grow}>{title}</Label>
-          <Action accessibilityLabel="Закрыть" onPress={onClose}><Icon name="close" color={colors.secondary}/></Action>
+          <Action accessibilityLabel={t.common.close} onPress={onClose}><Icon name="close" color={colors.secondary}/></Action>
         </View>
         {scroll ? <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.sheetContent}>{children}</ScrollView> : children}
       </SafeAreaView>
@@ -148,11 +157,12 @@ export function Status({loading, title, message, onRetry}: {
   loading?: boolean; title: string; message?: string; onRetry?: () => void;
 }) {
   const {colors, motionReduced} = useTheme();
+  const {t} = usePreferences();
   return <View style={styles.status} accessibilityLiveRegion="polite">
     {loading && !motionReduced && <ActivityIndicator color={colors.accent}/>}
     <Label role="section">{title}</Label>
     {message ? <Label tone="secondary">{message}</Label> : null}
-    {onRetry && <Action onPress={onRetry}><Label tone="accent">Повторить</Label></Action>}
+    {onRetry && <Action onPress={onRetry}><Label tone="accent">{t.common.retry}</Label></Action>}
   </View>;
 }
 

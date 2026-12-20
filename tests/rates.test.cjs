@@ -198,3 +198,87 @@ test('loading, empty and offline presentation retain the correct source status',
   assert.equal(ratesStatus(true, false, false, 'Ошибка записи'), 'warning');
   assert.equal(ratesStatus(true, false, false, ''), 'ready');
 });
+
+const {formatDate, formatPercent, resolveLanguage} = require('../src/utils/i18n.ts');
+const {
+  FAVORITES_KEY, LANGUAGE_KEY, moveFavorite, partitionFavorites,
+  readFavorites, readLanguage, sanitizeFavorites, saveFavorites, saveLanguage, toggleFavorite,
+} = require('../src/utils/preferences.ts');
+const {localizedCurrencyName} = require('../src/utils/presentation.ts');
+
+test('language preference persists and resolves system locales with manual override', async () => {
+  const disk = new Map();
+  const storage = {getItem: async key => disk.get(key) ?? null, setItem: async (key, value) => { disk.set(key, value); }};
+  assert.equal(await readLanguage(storage), 'system');
+  assert.equal(resolveLanguage('system', 'ru-RU'), 'ru');
+  assert.equal(resolveLanguage('system', 'uz-Latn-UZ'), 'uz');
+  assert.equal(resolveLanguage('system', 'uz_UZ'), 'uz');
+  assert.equal(resolveLanguage('system', 'en-GB'), 'en');
+  assert.equal(resolveLanguage('system', 'de-DE'), 'en');
+  assert.equal(resolveLanguage('uz', 'ru-RU'), 'uz');
+  for (const choice of ['ru', 'uz', 'en', 'system']) {
+    await saveLanguage(storage, choice);
+    assert.equal(await readLanguage(storage), choice);
+  }
+  disk.set(LANGUAGE_KEY, 'fr');
+  assert.equal(await readLanguage(storage), 'system');
+  assert.equal(await readLanguage({getItem: async () => { throw Error('read failed'); }}), 'system');
+});
+
+test('favorites persist, sanitize, pin in custom order and reorder cleanly', async () => {
+  const disk = new Map();
+  const storage = {getItem: async key => disk.get(key) ?? null, setItem: async (key, value) => { disk.set(key, value); }};
+  assert.deepEqual(await readFavorites(storage), []);
+  assert.deepEqual(sanitizeFavorites(['usd', 'EUR', 'USD', 'UZS', '12', null]), ['USD', 'EUR']);
+  let favs = toggleFavorite([], 'IDR');
+  favs = toggleFavorite(favs, 'USD');
+  favs = toggleFavorite(favs, 'UZS');
+  assert.deepEqual(favs, ['IDR', 'USD']);
+  assert.deepEqual(moveFavorite(favs, 'USD', 'up'), ['USD', 'IDR']);
+  assert.deepEqual(moveFavorite(favs, 'IDR', 'up'), ['IDR', 'USD']);
+  assert.deepEqual(moveFavorite(favs, 'IDR', 'down'), ['USD', 'IDR']);
+  assert.deepEqual(moveFavorite(favs, 'USD', 'down'), ['IDR', 'USD']);
+  await saveFavorites(storage, ['IDR', 'USD']);
+  assert.deepEqual(await readFavorites(storage), ['IDR', 'USD']);
+  const {pinned, other} = partitionFavorites(rates, ['IDR', 'XXX']);
+  assert.deepEqual(pinned.map(r => r.code), ['IDR']);
+  assert.deepEqual(other.map(r => r.code), ['USD']);
+  assert.deepEqual(toggleFavorite(favs, 'IDR'), ['USD']);
+  disk.set(FAVORITES_KEY, '{broken');
+  assert.deepEqual(await readFavorites(storage), []);
+});
+
+test('localized names, search, dates, numbers and backward-compatible Uzbek cache', async () => {
+  const localizedFeed = [
+    {...usd, CcyNm_RU: 'Доллар США', CcyNm_UZ: 'AQSH dollari', CcyNm_EN: 'US Dollar'},
+    {...data[1], CcyNm_RU: 'Рупия', CcyNm_UZ: 'Indoneziya rupiyasi', CcyNm_EN: 'Rupiah'},
+  ];
+  const parsed = validate(localizedFeed);
+  assert.equal(parsed[0].nameUz, 'AQSH dollari');
+  const cachePayload = JSON.stringify({rates: parsed, savedAt: 1});
+  const restored = await readCache({getItem: async () => cachePayload});
+  assert.deepEqual(restored, {rates: parsed, savedAt: 1});
+
+  assert.equal(localizedCurrencyName(parsed[0], 'ru'), 'Доллар США');
+  assert.equal(localizedCurrencyName(parsed[0], 'uz'), 'AQSH dollari');
+  assert.equal(localizedCurrencyName(parsed[0], 'en'), 'US Dollar');
+  assert.equal(localizedCurrencyName(parsed[1], 'uz'), 'Indoneziya rupiyasi');
+  assert.equal(localizedCurrencyName(parsed[1], 'en'), 'Indonesian Rupiah');
+  // Legacy cache without nameUz falls back cleanly for Uzbek
+  assert.equal(localizedCurrencyName(rates[0], 'uz'), 'AQSH dollari');
+
+  assert.deepEqual(filterRates(parsed, 'aqsh', false).map(r => r.code), ['USD']);
+  assert.deepEqual(filterRates(parsed, 'indonesian', false).map(r => r.code), ['IDR']);
+  assert.deepEqual(filterRates(parsed, 'dollar', false).map(r => r.code), ['USD']);
+
+  assert.equal(formatNumber(12345.67, 'en'), '12,345.67');
+  assert.equal(formatNumber(1e-10, 'en'), '0.0000000001');
+  assert.equal(formatNumber(1e-10, 'uz'), '0,0000000001');
+  assert.equal(describeChange(0, 'uz'), "O'zgarishsiz");
+  assert.equal(describeChange(0, 'en'), 'No change');
+  assert.equal(describeChange(-12.5, 'en'), '−12.50');
+  assert.equal(copyValue(1234.5, 'USD', 'en'), '1,234.50 USD');
+  assert.equal(formatDate('19.12.2026', 'ru'), '19.12.2026');
+  assert.equal(formatDate('19.12.2026', 'en'), '12/19/2026');
+  assert.equal(formatPercent(-0.4, 'en'), '−0.4%');
+});

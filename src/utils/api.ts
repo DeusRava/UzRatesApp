@@ -1,3 +1,5 @@
+import {LOCALE_TAGS, type Language} from './i18n.ts';
+
 const CBU_API_URL = 'https://cbu.uz/ru/arkhiv-kursov-valyut/json/';
 const CACHE_KEY = 'cbu_rates_cache';
 const CACHE_TIMESTAMP_KEY = 'cbu_rates_timestamp';
@@ -8,6 +10,7 @@ export interface Rate {
   nominal: number;
   name: string;
   nameRu: string;
+  nameUz?: string;
   diff: number;
   date: string;
 }
@@ -69,13 +72,22 @@ export function inputNumber(n: number): string {
   return value.includes('.') ? value.replace(/\.?0+$/, '') : value;
 }
 
-const formatter = new Intl.NumberFormat('ru-RU', {
-  minimumFractionDigits: 2, maximumFractionDigits: 8,
-});
+const formatters: Partial<Record<Language, Intl.NumberFormat>> = {};
 
-export function formatNumber(n: number | null): string {
+export function formatNumber(n: number | null, lang: Language = 'ru'): string {
   if (n === null || !Number.isFinite(n)) return '—';
-  return n !== 0 && Math.abs(n) < 1e-8 ? inputNumber(n).replace('.', ',') : formatter.format(n);
+  if (n !== 0 && Math.abs(n) < 1e-8) {
+    const raw = inputNumber(n);
+    return lang === 'en' ? raw : raw.replace('.', ',');
+  }
+  let fmt = formatters[lang];
+  if (!fmt) {
+    fmt = new Intl.NumberFormat(LOCALE_TAGS[lang], {
+      minimumFractionDigits: 2, maximumFractionDigits: 8,
+    });
+    formatters[lang] = fmt;
+  }
+  return fmt.format(n);
 }
 
 function decimal(value: unknown): number {
@@ -87,9 +99,9 @@ export function validate(data: unknown, cached = false): Rate[] {
   if (!Array.isArray(data) || !data.length) throw Error('Empty response');
   const codes = new Set<string>();
   const rates = data.map(row => {
-    const {Ccy, Rate, Nominal, Diff, Date: date, CcyNm_RU, CcyNm_EN} = cached ? {
+    const {Ccy, Rate, Nominal, Diff, Date: date, CcyNm_RU, CcyNm_EN, CcyNm_UZ} = cached ? {
       Ccy: row.code, Rate: row.rate, Nominal: row.nominal, Diff: row.diff,
-      Date: row.date, CcyNm_RU: row.nameRu, CcyNm_EN: row.name,
+      Date: row.date, CcyNm_RU: row.nameRu, CcyNm_EN: row.name, CcyNm_UZ: row.nameUz,
     } : row;
     const rate = decimal(Rate), nominal = decimal(Nominal), diff = decimal(Diff);
     const iso = typeof date === 'string' ? date.split('.').reverse().join('-') : '';
@@ -100,9 +112,12 @@ export function validate(data: unknown, cached = false): Rate[] {
       throw Error('Invalid CBU rate');
     }
     codes.add(Ccy);
-    return {code: Ccy, rate, nominal, diff, date,
+    return {
+      code: Ccy, rate, nominal, diff, date,
       nameRu: typeof CcyNm_RU === 'string' ? CcyNm_RU : Ccy,
-      name: typeof CcyNm_EN === 'string' ? CcyNm_EN : Ccy};
+      name: typeof CcyNm_EN === 'string' ? CcyNm_EN : Ccy,
+      ...(typeof CcyNm_UZ === 'string' && CcyNm_UZ ? {nameUz: CcyNm_UZ} : {}),
+    };
   });
   if (!codes.has('USD') || rates.some(r => r.date !== rates[0].date)) throw Error('Incomplete rates');
   return rates;
