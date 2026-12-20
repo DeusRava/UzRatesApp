@@ -3,7 +3,7 @@ import {AppState, PermissionsAndroid, Platform} from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {appInfo} from './nativeInfo';
 import {
-  DEFAULT_BG_INTERVAL, parseNativeAlertsJson, readAlerts, readBackgroundInterval,
+  DEFAULT_BG_INTERVAL, mergeAlertRules, parseNativeAlertsJson, readAlerts, readBackgroundInterval,
   saveAlerts, saveBackgroundInterval, type AlertRule, type BackgroundInterval,
 } from './utils/alerts';
 import {
@@ -51,19 +51,17 @@ function usePreferencesState() {
       setFavorites(favs);
       const parsedNative = parseNativeAlertsJson(nativeStatus?.alertsJson);
       const nativeAlerts = parsedNative ?? [];
-      const mergedAlerts = storedAlerts.map(rule => {
-        const nativeMatch = nativeAlerts.find(n => n.id === rule.id);
-        return nativeMatch && (nativeMatch.lastTriggeredAt ?? 0) > (rule.lastTriggeredAt ?? 0) ? nativeMatch : rule;
-      });
+      const {rules: mergedAlerts, changed: alertsChanged} = mergeAlertRules(storedAlerts, nativeAlerts);
       setAlerts(mergedAlerts);
       setBackgroundInterval(interval);
       if (nativeStatus) setWidgetCount(nativeStatus.widgetCount);
       setReady(true);
-      const resolved = resolveLanguage(lang, appInfo?.locale || detectSystemLocale());
+      if (alertsChanged) {
+        saveAlerts(AsyncStorage, mergedAlerts).catch(() => {});
+      }
       if (parsedNative !== null) {
         appInfo?.syncAlerts?.(JSON.stringify(mergedAlerts)).catch(() => {});
       }
-      appInfo?.syncSettings?.(resolved, 'system', interval).catch(() => {});
     }).catch(() => {
       if (active) setReady(true);
     });
@@ -82,10 +80,11 @@ function usePreferencesState() {
           setWidgetCount(status.widgetCount);
           const nativeAlerts = parseNativeAlertsJson(status.alertsJson);
           if (nativeAlerts?.length) {
-            setAlerts(current => current.map(rule => {
-              const match = nativeAlerts.find(n => n.id === rule.id);
-              return match && (match.lastTriggeredAt ?? 0) > (rule.lastTriggeredAt ?? 0) ? match : rule;
-            }));
+            setAlerts(current => {
+              const {rules: merged, changed} = mergeAlertRules(current, nativeAlerts);
+              if (changed) saveAlerts(AsyncStorage, merged).catch(() => {});
+              return changed ? merged : current;
+            });
           }
         }).catch(() => {});
       }
@@ -134,7 +133,17 @@ function usePreferencesState() {
   function persistAlerts(next: AlertRule[]) {
     enqueue(async () => {
       await saveAlerts(AsyncStorage, next);
-      await appInfo?.syncAlerts?.(JSON.stringify(next)).catch(() => {});
+      const mergedJson = await appInfo?.syncAlerts?.(JSON.stringify(next)).catch(() => undefined);
+      if (typeof mergedJson === 'string') {
+        const synced = parseNativeAlertsJson(mergedJson);
+        if (synced) {
+          setAlerts(current => {
+            const {rules: reconciled, changed} = mergeAlertRules(current, synced);
+            if (changed) saveAlerts(AsyncStorage, reconciled).catch(() => {});
+            return changed ? reconciled : current;
+          });
+        }
+      }
     });
   }
 
@@ -144,8 +153,15 @@ function usePreferencesState() {
       setNotificationDenied(!granted);
     }
     setAlerts(current => {
-      const exists = current.some(item => item.id === rule.id);
-      const next = exists ? current.map(item => item.id === rule.id ? rule : item) : [...current, rule];
+      const existing = current.find(item => item.id === rule.id);
+      const configChanged = !existing ||
+        existing.code !== rule.code ||
+        existing.type !== rule.type ||
+        existing.threshold !== rule.threshold;
+      const stamped: AlertRule = configChanged
+        ? {...rule, armed: true, configUpdatedAt: Date.now()}
+        : rule;
+      const next = existing ? current.map(item => item.id === rule.id ? stamped : item) : [...current, stamped];
       persistAlerts(next);
       return next;
     });

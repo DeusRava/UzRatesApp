@@ -13,8 +13,8 @@ android {
         applicationId "com.temprn"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 11
-        versionName "1.9.0"
+        versionCode 12
+        versionName "1.9.1"
     }
     buildTypes {
         release {
@@ -34,4 +34,6 @@ dependencies {
     implementation("com.facebook.react:react-android")
     implementation("com.facebook.react:hermes-android")
     implementation("androidx.work:work-runtime-ktx:2.10.0")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20250107")
 }

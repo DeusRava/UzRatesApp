@@ -165,7 +165,11 @@
 
 ## 3. Находки P1 — Надёжность
 
-### P1-1 · Подтверждённый дефект · Потеря перевзведения оповещений (`armed: true`) и неполная синхронизация `AsyncStorage` ↔ `SharedPreferences`
+### P1-1 · Исправлено в `dev/v1.9.1` (Фаза 1) · Потеря перевзведения оповещений (`armed: true`) и неполная синхронизация `AsyncStorage` ↔ `SharedPreferences`
+
+- **Статус исправления:** **FIXED (v1.9.1, `dev/v1.9.1`)**
+  - **Доказательства:** Введены явные правила владения (JS владеет составом правил и пользовательской конфигурацией `code`/`type`/`threshold`/`enabled`/`configUpdatedAt`; нативный `AlertEngine` владеет runtime-полями `armed`/`lastTriggeredDate`/`lastTriggeredAt`/`baselineUnitRate`/`runtimeUpdatedAt`) и симметричная функция слияния (`NativeStore.mergeAlertsForUserSync` в Kotlin и `mergeAlertRules` в `src/utils/alerts.ts`). `AlertEngine` обновляет `runtimeUpdatedAt` как при срабатывании, так и при перевзведении; `PreferencesContext` сохраняет слитый список обратно в `AsyncStorage` на старте, при `AppState === 'active'` и после ответа `syncAlerts`. Покрыто Kotlin unit-тестами (`5/5 pass`) и TS-тестами (`38/38 pass`).
+  - **Оставшаяся проверка:** сквозная ручная проверка перевзведения правила через реальный WorkManager в фоне на устройстве.
 
 - **Серьёзность:** P1 (Reliability — отказ повторного срабатывания оповещений и дубли)
 - **Файлы и строки:**
@@ -181,7 +185,11 @@
 
 ---
 
-### P1-2 · Подтверждённый дефект · Состояние гонки между `CbuSyncWorker`, `syncRatesSnapshot` и `syncAlerts` (дубли и потеря состояния)
+### P1-2 · Исправлено в `dev/v1.9.1` (Фаза 1) · Состояние гонки между `CbuSyncWorker`, `syncRatesSnapshot` и `syncAlerts` (дубли и потеря состояния)
+
+- **Статус исправления:** **FIXED (v1.9.1, `dev/v1.9.1`)**
+  - **Доказательства:** Введён общий `NativeStore.lock` (`synchronized`) с синхронным `.commit()` для всех read-modify-write операций над `KEY_RATES`, `KEY_ALERTS`, настройками и конфигами виджетов; `AlertEngine.evaluateAndNotify` сериализует чтение-оценку-запись под `NativeStore.lock` до отправки уведомлений; `UzRatesDevice.syncAlerts` выполняет конфликт-резолв `syncAlertsFromUser` под замком вместо слепой перезаписи; `BackgroundScheduler.syncSchedule` использует `ExistingPeriodicWorkPolicy.KEEP` при неизменном интервале; убран дублирующий стартовый `syncSettings` в `PreferencesContext`. Покрыто Kotlin и TS тестами.
+  - **Оставшаяся проверка:** стресс-проверка параллельного запуска WorkManager и холодного старта на устройстве.
 
 - **Серьёзность:** P1 (Reliability — race conditions & duplicate notifications)
 - **Файлы и строки:**
@@ -198,7 +206,11 @@
 
 ---
 
-### P1-3 · Подтверждённый дефект · Разоружение правила и сдвиг `baselineUnitRate` при отсутствии `POST_NOTIFICATIONS`
+### P1-3 · Исправлено в `dev/v1.9.1` (Фаза 1) · Разоружение правила и сдвиг `baselineUnitRate` при отсутствии `POST_NOTIFICATIONS`
+
+- **Статус исправления:** **FIXED (v1.9.1, `dev/v1.9.1`)**
+  - **Доказательства:** `AlertEngine.hasNotificationPermission(context)` проверяется до оценки триггеров в `evaluateAndNotify` и передаётся как `canNotify` в `AlertEngine.evaluateRules`. При `canNotify == false` триггеры не списываются (`armed`, `lastTriggeredDate`, `lastTriggeredAt` и `baselineUnitRate` не изменяются), тогда как перевзведение при возврате курса за порог продолжает работать. Покрыто общей фикстурой `tests/fixtures/alert-parity.json` в Kotlin и TS тестах.
+  - **Оставшаяся проверка:** ручная проверка с отозванным `POST_NOTIFICATIONS` на Android 13+.
 
 - **Серьёзность:** P1 (Reliability — тихая потеря оповещения)
 - **Файлы и строки:** `android/app/src/main/java/com/temprn/BackgroundSync.kt:124-166, 185-189`
@@ -209,7 +221,11 @@
 
 ---
 
-### P1-4 · Подтверждённый дефект · Расхождение логики Kotlin и TypeScript; перезапись свежего фонового снимка старым кэшем при старте
+### P1-4 · Исправлено в `dev/v1.9.1` (Фаза 1) · Расхождение логики Kotlin и TypeScript; перезапись свежего фонового снимка старым кэшем при старте
+
+- **Статус исправления:** **FIXED (v1.9.1, `dev/v1.9.1`)**
+  - **Доказательства:** В `NativeStore` добавлены строгий парсинг чисел (`MAX_SAFE_INTEGER`, строгий regex без экспоненты), монотонная проверка `shouldAcceptSnapshot` (отклонение старых дат ЦБ, усечённых фидов из 1 валюты и старых `savedAt`) и `saveSnapshotIfNewer`; `CbuSyncWorker` возвращает `Result.failure()` на `JSONException`/`IllegalArgumentException` и `Result.retry()` только на сетевые `IOException`/5xx/408; `getNativeStatus` возвращает `ratesSnapshotJson`, а `RatesContext` выбирает более свежий снимок через `selectNewerSnapshot` и дозаписывает его в `AsyncStorage`. Добавлены проверки верхних границ порогов в Kotlin `AlertEngine` и общие JSON-фикстуры паритета (`tests/fixtures/alert-parity.json`), прогоняемые в JVM Kotlin unit-тестах (`:app:testDebugUnitTest`, `5/5 pass`) и Node TS-тестах (`38/38 pass`).
+  - **Оставшаяся проверка:** ручной тест офлайн-запуска после фонового обновления WorkManager на устройстве.
 
 - **Серьёзность:** P1 (Reliability — консистентность хранилищ и сетевых проверок)
 - **Файлы и строки:**

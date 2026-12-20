@@ -3,7 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import {appInfo} from './nativeInfo';
 import {usePreferences} from './PreferencesContext';
 import {announce, Status} from './ui';
-import {restoreRates, refreshRates, type Snapshot} from './utils/api';
+import {parseNativeSnapshot, refreshRates, restoreRates, saveSnapshotCache, selectNewerSnapshot, type Snapshot} from './utils/api';
 import {ratesStatus} from './utils/presentation';
 
 type MessageKey = '' | 'ratesLoadedUnsaved' | 'ratesFailedSaved' | 'ratesFailedLatest' | 'ratesFailedOffline';
@@ -44,16 +44,28 @@ function useRatesState() {
   }
 
   useEffect(() => {
+    let mounted = true;
     async function start() {
-      const initial = await restoreRates(AsyncStorage);
+      const [local, nativeStatus] = await Promise.all([
+        restoreRates(AsyncStorage),
+        appInfo?.getNativeStatus?.().catch(() => null) ?? Promise.resolve(null),
+      ]);
+      if (!mounted) return;
+      const {snapshot: initial, fromNative} = selectNewerSnapshot(
+        local,
+        parseNativeSnapshot(nativeStatus?.ratesSnapshotJson),
+      );
       setSnapshot(initial);
       setCached(initial.rates.length > 0);
-      if (initial.rates.length > 0) {
+      if (fromNative) {
+        saveSnapshotCache(AsyncStorage, initial).catch(() => {});
+      } else if (initial.rates.length > 0) {
         appInfo?.syncRatesSnapshot?.(JSON.stringify({rates: initial.rates, savedAt: initial.savedAt})).catch(() => {});
       }
       await load(initial);
     }
     start();
+    return () => { mounted = false; };
   }, []);
 
   const message = messageKey ? t.common[messageKey] : '';

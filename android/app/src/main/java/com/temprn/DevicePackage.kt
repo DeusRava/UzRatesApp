@@ -62,10 +62,11 @@ class UzRatesDevice(private val context: ReactApplicationContext) :
   @ReactMethod
   fun syncRatesSnapshot(json: String, promise: Promise) {
     try {
-      NativeStore.saveSnapshotJson(context, json)
-      val snapshot = NativeStore.readSnapshot(context)
-      AlertEngine.evaluateAndNotify(context, snapshot, System.currentTimeMillis())
-      WidgetRenderer.updateAllWidgets(context)
+      val (kept, accepted) = NativeStore.saveSnapshotJsonIfNewer(context, json)
+      if (accepted) {
+        AlertEngine.evaluateAndNotify(context, kept, System.currentTimeMillis())
+        WidgetRenderer.updateAllWidgets(context)
+      }
       promise.resolve(null)
     } catch (error: Exception) {
       promise.reject("SYNC_RATES_FAILED", error)
@@ -75,9 +76,9 @@ class UzRatesDevice(private val context: ReactApplicationContext) :
   @ReactMethod
   fun syncAlerts(json: String, promise: Promise) {
     try {
-      NativeStore.saveAlertsJson(context, json)
+      val merged = NativeStore.syncAlertsFromUser(context, json)
       BackgroundScheduler.syncSchedule(context)
-      promise.resolve(null)
+      promise.resolve(merged)
     } catch (error: Exception) {
       promise.reject("SYNC_ALERTS_FAILED", error)
     }
@@ -98,9 +99,13 @@ class UzRatesDevice(private val context: ReactApplicationContext) :
   @ReactMethod
   fun getNativeStatus(promise: Promise) {
     try {
+      val (alertsJson, ratesJson) = synchronized(NativeStore.lock) {
+        NativeStore.readAlertsJson(context) to NativeStore.readSnapshotJson(context)
+      }
       val map = Arguments.createMap().apply {
         putInt("widgetCount", BackgroundScheduler.activeWidgetCount(context))
-        putString("alertsJson", NativeStore.readAlertsJson(context))
+        putString("alertsJson", alertsJson)
+        putString("ratesSnapshotJson", ratesJson)
       }
       promise.resolve(map)
     } catch (error: Exception) {

@@ -20,13 +20,30 @@ import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import org.json.JSONArray
-import org.json.JSONObject
+import org.json.JSONException
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.NumberFormat
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
+
+data class AlertTriggerEvent(
+  val ruleId: String,
+  val code: String,
+  val type: String,
+  val unitRate: Double,
+  val threshold: Double,
+  val effectiveDate: String,
+  val percentDelta: Double?,
+)
+
+data class AlertEvaluationResult(
+  val updatedJson: String,
+  val changed: Boolean,
+  val triggers: List<AlertTriggerEvent>,
+)
 
 object BackgroundScheduler {
   private const val UNIQUE_WORK_NAME = "uzrates_cbu_sync"
@@ -44,23 +61,32 @@ object BackgroundScheduler {
     val wm = WorkManager.getInstance(context)
     if (widgets == 0 && alerts == 0) {
       wm.cancelUniqueWork(UNIQUE_WORK_NAME)
+      NativeStore.saveScheduledInterval(context, 0)
       return
     }
-    val intervalMinutes = NativeStore.readIntervalMinutes(context).toLong()
+    val intervalMinutes = NativeStore.readIntervalMinutes(context)
+    val previousInterval = NativeStore.readScheduledInterval(context)
+    val policy = if (previousInterval == intervalMinutes) {
+      ExistingPeriodicWorkPolicy.KEEP
+    } else {
+      ExistingPeriodicWorkPolicy.UPDATE
+    }
     val constraints = Constraints.Builder()
       .setRequiredNetworkType(NetworkType.CONNECTED)
       .build()
-    val request = PeriodicWorkRequestBuilder<CbuSyncWorker>(intervalMinutes, TimeUnit.MINUTES)
+    val request = PeriodicWorkRequestBuilder<CbuSyncWorker>(intervalMinutes.toLong(), TimeUnit.MINUTES)
       .setConstraints(constraints)
       .build()
-    wm.enqueueUniquePeriodicWork(UNIQUE_WORK_NAME, ExistingPeriodicWorkPolicy.UPDATE, request)
+    wm.enqueueUniquePeriodicWork(UNIQUE_WORK_NAME, policy, request)
+    NativeStore.saveScheduledInterval(context, intervalMinutes)
   }
 }
 
 class CbuSyncWorker(appContext: Context, params: WorkerParameters) : Worker(appContext, params) {
   override fun doWork(): Result {
+    var conn: HttpURLConnection? = null
     return try {
-      val conn = (URL("https://cbu.uz/ru/arkhiv-kursov-valyut/json/").openConnection() as HttpURLConnection).apply {
+      conn = (URL("https://cbu.uz/ru/arkhiv-kursov-valyut/json/").openConnection() as HttpURLConnection).apply {
         connectTimeout = 8000
         readTimeout = 8000
         requestMethod = "GET"
@@ -68,22 +94,33 @@ class CbuSyncWorker(appContext: Context, params: WorkerParameters) : Worker(appC
       }
       val status = conn.responseCode
       if (status !in 200..299) {
-        conn.disconnect()
         return if (status >= 500 || status == 408) Result.retry() else Result.failure()
       }
       val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-      conn.disconnect()
 
       val rates = NativeStore.parseCbuFeed(body)
       val now = System.currentTimeMillis()
-      val snapshot = NativeSnapshot(rates, now)
-      NativeStore.saveSnapshot(applicationContext, snapshot)
-      AlertEngine.evaluateAndNotify(applicationContext, snapshot, now)
+      val candidate = NativeSnapshot(rates, now)
+      val (kept, accepted) = NativeStore.saveSnapshotIfNewer(applicationContext, candidate)
+      if (!accepted) {
+        WidgetRenderer.updateAllWidgets(applicationContext)
+        return Result.failure()
+      }
+      AlertEngine.evaluateAndNotify(applicationContext, kept, now)
       WidgetRenderer.updateAllWidgets(applicationContext)
       Result.success()
-    } catch (_: Exception) {
+    } catch (_: JSONException) {
+      Result.failure()
+    } catch (_: IllegalArgumentException) {
+      Result.failure()
+    } catch (_: IOException) {
       WidgetRenderer.updateAllWidgets(applicationContext)
       Result.retry()
+    } catch (_: Exception) {
+      WidgetRenderer.updateAllWidgets(applicationContext)
+      Result.failure()
+    } finally {
+      conn?.disconnect()
     }
   }
 }
@@ -92,16 +129,45 @@ object AlertEngine {
   private const val CHANNEL_ID = "uzrates_rate_alerts"
   private const val STALE_SAVED_MS = 24L * 60 * 60 * 1000
   private const val STALE_CBU_MS = 7L * 24 * 60 * 60 * 1000
+  private const val MAX_THRESHOLD = 999_999_999_999.0
+  private const val MAX_PERCENT_THRESHOLD = 1000.0
 
-  fun evaluateAndNotify(context: Context, snapshot: NativeSnapshot, nowMs: Long) {
-    if (snapshot.rates.isEmpty() || snapshot.savedAt <= 0L) return
-    if (nowMs - snapshot.savedAt > STALE_SAVED_MS) return
+  fun hasNotificationPermission(context: Context): Boolean {
+    if (Build.VERSION.SDK_INT < 33) return true
+    return ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+      PackageManager.PERMISSION_GRANTED
+  }
+
+  /**
+   * Pure alert evaluation with 1:1 parity with TypeScript evaluateAlerts.
+   * When canNotify is false, triggers are NOT consumed (armed/lastTriggered/baseline remain intact),
+   * while rearming when the rate crosses back still succeeds.
+   */
+  fun evaluateRules(
+    rulesJson: String,
+    snapshot: NativeSnapshot,
+    nowMs: Long,
+    canNotify: Boolean = true,
+  ): AlertEvaluationResult {
+    if (snapshot.rates.isEmpty() || snapshot.savedAt <= 0L) {
+      return AlertEvaluationResult(rulesJson, false, emptyList())
+    }
+    if (nowMs - snapshot.savedAt > STALE_SAVED_MS) {
+      return AlertEvaluationResult(rulesJson, false, emptyList())
+    }
     val effectiveMs = NativeStore.parseCbuDateMs(snapshot.rates[0].date)
-    if (effectiveMs <= 0L || nowMs - effectiveMs > STALE_CBU_MS) return
+    if (effectiveMs <= 0L || nowMs - effectiveMs > STALE_CBU_MS) {
+      return AlertEvaluationResult(rulesJson, false, emptyList())
+    }
+
+    val arr = try {
+      JSONArray(rulesJson)
+    } catch (_: Exception) {
+      return AlertEvaluationResult(rulesJson, false, emptyList())
+    }
 
     val byCode = snapshot.rates.associateBy { it.code }
-    val arr = try { JSONArray(NativeStore.readAlertsJson(context)) } catch (_: Exception) { return }
-    val lang = NativeStore.readLanguage(context)
+    val triggers = ArrayList<AlertTriggerEvent>()
     var changed = false
 
     for (i in 0 until arr.length()) {
@@ -110,63 +176,94 @@ object AlertEngine {
       val code = rule.optString("code", "")
       val type = rule.optString("type", "")
       val threshold = rule.optDouble("threshold", Double.NaN)
-      if (!threshold.isFinite() || threshold <= 0.0) continue
+      if (!threshold.isFinite() || threshold <= 0.0 || threshold > MAX_THRESHOLD) continue
+      if (type == "percentChange" && threshold > MAX_PERCENT_THRESHOLD) continue
+
       val rate = byCode[code] ?: continue
+      if (!rate.rate.isFinite() || rate.rate <= 0.0 || rate.nominal <= 0) continue
       val currentUnit = rate.unitRate
       if (!currentUnit.isFinite() || currentUnit <= 0.0) continue
 
       val armed = rule.optBoolean("armed", true)
       val lastDate = rule.optString("lastTriggeredDate", "")
+      val ruleId = rule.optString("id", code)
 
       when (type) {
         "above" -> {
           if (currentUnit >= threshold) {
-            if (armed && lastDate != rate.date) {
+            if (canNotify && armed && lastDate != rate.date) {
               rule.put("armed", false)
               rule.put("lastTriggeredDate", rate.date)
               rule.put("lastTriggeredAt", nowMs)
+              rule.put("runtimeUpdatedAt", nowMs)
               changed = true
-              notifyRule(context, lang, rule.optString("id", code), code, type, currentUnit, threshold, rate.date, null)
+              triggers.add(AlertTriggerEvent(ruleId, code, type, currentUnit, threshold, rate.date, null))
             }
           } else if (!armed) {
             rule.put("armed", true)
+            rule.put("runtimeUpdatedAt", nowMs)
             changed = true
           }
         }
         "below" -> {
           if (currentUnit <= threshold) {
-            if (armed && lastDate != rate.date) {
+            if (canNotify && armed && lastDate != rate.date) {
               rule.put("armed", false)
               rule.put("lastTriggeredDate", rate.date)
               rule.put("lastTriggeredAt", nowMs)
+              rule.put("runtimeUpdatedAt", nowMs)
               changed = true
-              notifyRule(context, lang, rule.optString("id", code), code, type, currentUnit, threshold, rate.date, null)
+              triggers.add(AlertTriggerEvent(ruleId, code, type, currentUnit, threshold, rate.date, null))
             }
           } else if (!armed) {
             rule.put("armed", true)
+            rule.put("runtimeUpdatedAt", nowMs)
             changed = true
           }
         }
         "percentChange" -> {
           val baseline = rule.optDouble("baselineUnitRate", Double.NaN).let {
-            if (it.isFinite() && it > 0.0) it else (rate.rate - rate.diff) / rate.nominal
+            if (it.isFinite() && it > 0.0) it
+            else if (rate.diff.isFinite()) (rate.rate - rate.diff) / rate.nominal
+            else Double.NaN
           }
           if (baseline.isFinite() && baseline > 0.0) {
             val pct = ((currentUnit - baseline) / baseline) * 100.0
-            if (pct.isFinite() && abs(pct) >= threshold && lastDate != rate.date) {
+            if (canNotify && pct.isFinite() && abs(pct) >= threshold && lastDate != rate.date) {
               rule.put("armed", true)
               rule.put("baselineUnitRate", currentUnit)
               rule.put("lastTriggeredDate", rate.date)
               rule.put("lastTriggeredAt", nowMs)
+              rule.put("runtimeUpdatedAt", nowMs)
               changed = true
-              notifyRule(context, lang, rule.optString("id", code), code, type, currentUnit, threshold, rate.date, pct)
+              triggers.add(AlertTriggerEvent(ruleId, code, type, currentUnit, threshold, rate.date, pct))
             }
           }
         }
       }
     }
 
-    if (changed) NativeStore.saveAlertsJson(context, arr.toString())
+    return AlertEvaluationResult(if (changed) arr.toString() else rulesJson, changed, triggers)
+  }
+
+  fun evaluateAndNotify(context: Context, snapshot: NativeSnapshot, nowMs: Long) {
+    val canNotify = hasNotificationPermission(context)
+    val lang: String
+    val result: AlertEvaluationResult
+    synchronized(NativeStore.lock) {
+      lang = NativeStore.readLanguage(context)
+      result = evaluateRules(NativeStore.readAlertsJson(context), snapshot, nowMs, canNotify)
+      if (result.changed) {
+        NativeStore.saveAlertsJson(context, result.updatedJson)
+      }
+    }
+    if (!canNotify) return
+    for (event in result.triggers) {
+      notifyRule(
+        context, lang, event.ruleId, event.code, event.type,
+        event.unitRate, event.threshold, event.effectiveDate, event.percentDelta,
+      )
+    }
   }
 
   private fun formatValue(value: Double, lang: String): String {
@@ -192,11 +289,7 @@ object AlertEngine {
     effectiveDate: String,
     pctDelta: Double?,
   ) {
-    if (Build.VERSION.SDK_INT >= 33 &&
-      ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-    ) {
-      return
-    }
+    if (!hasNotificationPermission(context)) return
     val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       val name = when (lang) {
@@ -237,6 +330,7 @@ object AlertEngine {
     }
 
     val intent = Intent(context, MainActivity::class.java).apply {
+      action = "com.temprn.OPEN_ALERT_$ruleId"
       flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
       putExtra(MainActivity.EXTRA_OPEN_CURRENCY, code)
     }

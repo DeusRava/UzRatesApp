@@ -494,7 +494,7 @@ test('bank refresh isolates independent provider failures and persists offline c
 });
 
 const {
-  DEFAULT_BG_INTERVAL, evaluateAlerts, isSnapshotStaleForAlerts, parseNativeAlertsJson,
+  DEFAULT_BG_INTERVAL, evaluateAlerts, isSnapshotStaleForAlerts, mergeAlertRules, parseNativeAlertsJson,
   readAlerts, readBackgroundInterval, sanitizeAlerts, saveAlerts, saveBackgroundInterval,
 } = require('../src/utils/alerts.ts');
 
@@ -822,4 +822,103 @@ test('P0-5: WidgetConfigActivity validates appWidgetId ownership before editing 
   assert.match(src, /CompactRateWidgetProvider::class\.java\.name/);
   assert.match(src, /ExtendedRatesWidgetProvider::class\.java\.name/);
   assert.match(src, /if \(!isCompact && !isExtended\)/);
+});
+
+const {parseNativeSnapshot, selectNewerSnapshot} = require('../src/utils/api.ts');
+
+test('P1 parity: TypeScript evaluateAlerts matches shared alert-parity.json fixture', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const fixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'alert-parity.json'), 'utf8'));
+  assert.ok(fixture.cases.length >= 5);
+  for (const tc of fixture.cases) {
+    const res = evaluateAlerts(tc.rules, tc.rates, tc.savedAt, tc.nowMs, tc.canNotify);
+    assert.deepEqual(res.triggers.map(t => t.rule.id), tc.expectedTriggerIds, `${tc.name}: trigger ids`);
+    assert.equal(res.updatedRules.length, tc.expectedRules.length, `${tc.name}: rules count`);
+    for (let i = 0; i < tc.expectedRules.length; i++) {
+      const exp = tc.expectedRules[i];
+      const act = res.updatedRules[i];
+      assert.equal(act.id, exp.id, `${tc.name}: id`);
+      assert.equal(act.armed, exp.armed, `${tc.name}: armed`);
+      if ('lastTriggeredDate' in exp) {
+        assert.equal(act.lastTriggeredDate, exp.lastTriggeredDate, `${tc.name}: lastTriggeredDate`);
+      } else {
+        assert.equal(act.lastTriggeredDate, undefined, `${tc.name}: no lastTriggeredDate`);
+      }
+      if ('baselineUnitRate' in exp) {
+        assert.equal(act.baselineUnitRate, exp.baselineUnitRate, `${tc.name}: baselineUnitRate`);
+      }
+      if ('runtimeUpdatedAt' in exp) {
+        assert.equal(act.runtimeUpdatedAt, exp.runtimeUpdatedAt, `${tc.name}: runtimeUpdatedAt`);
+      }
+    }
+  }
+});
+
+test('P1-1/P1-2: mergeAlertRules preserves native rearming, triggers, baselines and user edits', () => {
+  const stored = [
+    {id: 'rearmed', code: 'USD', type: 'above', threshold: 12050, enabled: true, armed: false, lastTriggeredDate: '19.12.2026', lastTriggeredAt: 1000, runtimeUpdatedAt: 1000},
+    {id: 'triggered', code: 'EUR', type: 'below', threshold: 13000, enabled: false, armed: true},
+    {id: 'edited', code: 'USD', type: 'above', threshold: 12500, enabled: true, armed: true, configUpdatedAt: 4000},
+    {id: 'legacy', code: 'GBP', type: 'above', threshold: 15000, enabled: true, armed: false, lastTriggeredDate: '19.12.2026', lastTriggeredAt: 1000},
+  ];
+  const native = [
+    {id: 'rearmed', code: 'USD', type: 'above', threshold: 12050, enabled: true, armed: true, lastTriggeredDate: '19.12.2026', lastTriggeredAt: 1000, runtimeUpdatedAt: 2000},
+    {id: 'triggered', code: 'EUR', type: 'below', threshold: 13000, enabled: true, armed: false, lastTriggeredDate: '20.12.2026', lastTriggeredAt: 3000, runtimeUpdatedAt: 3000},
+    {id: 'edited', code: 'USD', type: 'above', threshold: 12050, enabled: true, armed: false, lastTriggeredDate: '19.12.2026', lastTriggeredAt: 1000, runtimeUpdatedAt: 2000},
+    {id: 'legacy', code: 'GBP', type: 'above', threshold: 15000, enabled: true, armed: true, lastTriggeredDate: '19.12.2026', lastTriggeredAt: 1000},
+  ];
+  const {rules, changed} = mergeAlertRules(stored, native);
+  assert.equal(changed, true);
+  assert.equal(rules[0].armed, true);
+  assert.equal(rules[0].runtimeUpdatedAt, 2000);
+  // User enabled=false is preserved while native trigger history is adopted.
+  assert.equal(rules[1].enabled, false);
+  assert.equal(rules[1].armed, false);
+  assert.equal(rules[1].lastTriggeredDate, '20.12.2026');
+  // User config change is not overwritten by stale native runtime state.
+  assert.equal(rules[2].threshold, 12500);
+  assert.equal(rules[2].armed, true);
+  // Legacy rearm (without runtimeUpdatedAt) is preserved.
+  assert.equal(rules[3].armed, true);
+});
+
+test('P1-4: selectNewerSnapshot prefers newer native snapshot and rejects regressive or truncated feeds', () => {
+  const local = {
+    savedAt: 1000,
+    rates: [
+      {code: 'USD', rate: 12100, nominal: 1, name: 'US Dollar', nameRu: 'Доллар США', diff: 0, date: '19.12.2026'},
+      {code: 'EUR', rate: 13100, nominal: 1, name: 'Euro', nameRu: 'Евро', diff: 0, date: '19.12.2026'},
+    ],
+  };
+  const newerNativeJson = JSON.stringify({
+    savedAt: 2000,
+    rates: [
+      {code: 'USD', rate: 12200, nominal: 1, name: 'US Dollar', nameRu: 'Доллар США', diff: 100, date: '20.12.2026'},
+      {code: 'EUR', rate: 13200, nominal: 1, name: 'Euro', nameRu: 'Евро', diff: 100, date: '20.12.2026'},
+    ],
+  });
+  const parsedNative = parseNativeSnapshot(newerNativeJson);
+  assert.ok(parsedNative);
+  const picked = selectNewerSnapshot(local, parsedNative);
+  assert.equal(picked.fromNative, true);
+  assert.equal(picked.snapshot.rates[0].date, '20.12.2026');
+
+  // Older native snapshot does not overwrite newer local snapshot.
+  const olderNative = {
+    savedAt: 5000,
+    rates: [
+      {code: 'USD', rate: 12000, nominal: 1, name: 'US Dollar', nameRu: 'Доллар США', diff: 0, date: '18.12.2026'},
+      {code: 'EUR', rate: 13000, nominal: 1, name: 'Euro', nameRu: 'Евро', diff: 0, date: '18.12.2026'},
+    ],
+  };
+  assert.equal(selectNewerSnapshot(local, olderNative).fromNative, false);
+
+  // Truncated 1-currency native snapshot does not overwrite multi-currency local snapshot.
+  const truncatedNative = {
+    savedAt: 5000,
+    rates: [{code: 'USD', rate: 12200, nominal: 1, name: 'US Dollar', nameRu: 'Доллар США', diff: 100, date: '20.12.2026'}],
+  };
+  assert.equal(selectNewerSnapshot(local, truncatedNative).fromNative, false);
+  assert.equal(parseNativeSnapshot('{bad'), null);
 });

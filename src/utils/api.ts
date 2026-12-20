@@ -159,6 +159,39 @@ export async function restoreRates(storage: Storage): Promise<Snapshot> {
   }
 }
 
+export function parseNativeSnapshot(raw?: string | null): Snapshot | null {
+  if (!raw || !raw.trim()) return null;
+  try {
+    const data = JSON.parse(raw);
+    const rates = validate(data?.rates, true);
+    const savedAt = typeof data?.savedAt === 'number' && Number.isSafeInteger(data.savedAt) && data.savedAt > 0
+      ? data.savedAt : 0;
+    return savedAt > 0 ? {rates, savedAt} : null;
+  } catch {
+    return null;
+  }
+}
+
+export function selectNewerSnapshot(
+  local: Snapshot,
+  native: Snapshot | null,
+): {snapshot: Snapshot; fromNative: boolean} {
+  if (!native || !native.rates.length || native.savedAt <= 0) return {snapshot: local, fromNative: false};
+  if (!local.rates.length) return {snapshot: native, fromNative: true};
+  const localDate = local.rates[0].date.split('.').reverse().join('');
+  const nativeDate = native.rates[0].date.split('.').reverse().join('');
+  if (nativeDate < localDate) return {snapshot: local, fromNative: false};
+  if (native.rates.length === 1 && local.rates.length > 1) return {snapshot: local, fromNative: false};
+  if (nativeDate > localDate || native.savedAt > local.savedAt) {
+    return {snapshot: native, fromNative: true};
+  }
+  return {snapshot: local, fromNative: false};
+}
+
+export async function saveSnapshotCache(storage: Storage, snapshot: Snapshot): Promise<void> {
+  await bounded(storage.setItem(CACHE_KEY, JSON.stringify({rates: snapshot.rates, savedAt: snapshot.savedAt})), 2000);
+}
+
 class PermanentError extends Error {}
 
 async function request(controller: AbortController) {

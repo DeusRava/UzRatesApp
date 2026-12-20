@@ -22,6 +22,8 @@ export interface AlertRule {
   armed: boolean;
   lastTriggeredDate?: string;
   lastTriggeredAt?: number;
+  runtimeUpdatedAt?: number;
+  configUpdatedAt?: number;
 }
 
 export interface AlertTrigger {
@@ -55,6 +57,10 @@ export function sanitizeAlerts(raw: unknown): AlertRule[] {
       ? r.lastTriggeredDate : undefined;
     const lastTriggeredAt = typeof r.lastTriggeredAt === 'number' && Number.isSafeInteger(r.lastTriggeredAt) && r.lastTriggeredAt > 0
       ? r.lastTriggeredAt : undefined;
+    const runtimeUpdatedAt = typeof r.runtimeUpdatedAt === 'number' && Number.isSafeInteger(r.runtimeUpdatedAt) && r.runtimeUpdatedAt > 0
+      ? r.runtimeUpdatedAt : undefined;
+    const configUpdatedAt = typeof r.configUpdatedAt === 'number' && Number.isSafeInteger(r.configUpdatedAt) && r.configUpdatedAt > 0
+      ? r.configUpdatedAt : undefined;
     result.push({
       id,
       code,
@@ -65,6 +71,8 @@ export function sanitizeAlerts(raw: unknown): AlertRule[] {
       armed: r.armed === undefined ? true : Boolean(r.armed),
       ...(lastTriggeredDate ? {lastTriggeredDate} : {}),
       ...(lastTriggeredAt ? {lastTriggeredAt} : {}),
+      ...(runtimeUpdatedAt ? {runtimeUpdatedAt} : {}),
+      ...(configUpdatedAt ? {configUpdatedAt} : {}),
     });
     if (result.length >= MAX_ALERTS) break;
   }
@@ -133,11 +141,62 @@ export function isSnapshotStaleForAlerts(rates: Rate[], savedAt: number, nowMs: 
  * Evaluates alert rules against normalized CBU rates (unitRate = rate / nominal).
  * Never triggers on stale or invalid data; handles deduplication and rearming deterministically.
  */
+export function mergeAlertRules(
+  jsRules: AlertRule[],
+  nativeRules: AlertRule[],
+): {rules: AlertRule[]; changed: boolean} {
+  if (!nativeRules.length) return {rules: jsRules, changed: false};
+  const byId = new Map(nativeRules.map(n => [n.id, n]));
+  let changed = false;
+  const rules = jsRules.map(jsRule => {
+    const nativeRule = byId.get(jsRule.id);
+    if (!nativeRule) return jsRule;
+    const sameConfig =
+      nativeRule.code === jsRule.code &&
+      nativeRule.type === jsRule.type &&
+      nativeRule.threshold === jsRule.threshold;
+    if (!sameConfig) return jsRule;
+
+    const jsConfigTs = jsRule.configUpdatedAt ?? 0;
+    const jsRuntimeTs = Math.max(jsRule.runtimeUpdatedAt ?? 0, jsRule.lastTriggeredAt ?? 0);
+    const nativeRuntimeTs = Math.max(nativeRule.runtimeUpdatedAt ?? 0, nativeRule.lastTriggeredAt ?? 0);
+    const legacyRearm =
+      nativeRuntimeTs === jsRuntimeTs &&
+      jsConfigTs === 0 &&
+      !jsRule.armed &&
+      nativeRule.armed &&
+      (jsRule.lastTriggeredDate ?? '') === (nativeRule.lastTriggeredDate ?? '');
+    if ((nativeRuntimeTs >= jsConfigTs && nativeRuntimeTs > jsRuntimeTs) || legacyRearm) {
+      const merged: AlertRule = {
+        ...jsRule,
+        armed: nativeRule.armed,
+        ...(nativeRule.lastTriggeredDate ? {lastTriggeredDate: nativeRule.lastTriggeredDate} : {}),
+        ...(nativeRule.lastTriggeredAt ? {lastTriggeredAt: nativeRule.lastTriggeredAt} : {}),
+        ...(nativeRule.baselineUnitRate !== undefined ? {baselineUnitRate: nativeRule.baselineUnitRate} : {}),
+        ...(nativeRule.runtimeUpdatedAt ? {runtimeUpdatedAt: nativeRule.runtimeUpdatedAt} : {}),
+      };
+      if (
+        merged.armed !== jsRule.armed ||
+        merged.lastTriggeredDate !== jsRule.lastTriggeredDate ||
+        merged.lastTriggeredAt !== jsRule.lastTriggeredAt ||
+        merged.baselineUnitRate !== jsRule.baselineUnitRate ||
+        merged.runtimeUpdatedAt !== jsRule.runtimeUpdatedAt
+      ) {
+        changed = true;
+      }
+      return merged;
+    }
+    return jsRule;
+  });
+  return {rules, changed};
+}
+
 export function evaluateAlerts(
   rules: AlertRule[],
   rates: Rate[],
   savedAt: number,
   nowMs: number,
+  canNotify = true,
 ): {updatedRules: AlertRule[]; triggers: AlertTrigger[]} {
   if (isSnapshotStaleForAlerts(rates, savedAt, nowMs)) {
     return {updatedRules: rules, triggers: []};
@@ -155,26 +214,30 @@ export function evaluateAlerts(
 
     if (rule.type === 'above') {
       if (currentUnit >= rule.threshold) {
-        if (rule.armed && rule.lastTriggeredDate !== rate.date) {
-          const next: AlertRule = {...rule, armed: false, lastTriggeredDate: rate.date, lastTriggeredAt: nowMs};
+        if (canNotify && rule.armed && rule.lastTriggeredDate !== rate.date) {
+          const next: AlertRule = {
+            ...rule, armed: false, lastTriggeredDate: rate.date, lastTriggeredAt: nowMs, runtimeUpdatedAt: nowMs,
+          };
           triggers.push({rule: next, unitRate: currentUnit, effectiveDate: rate.date});
           return next;
         }
         return rule;
       }
-      return rule.armed ? rule : {...rule, armed: true};
+      return rule.armed ? rule : {...rule, armed: true, runtimeUpdatedAt: nowMs};
     }
 
     if (rule.type === 'below') {
       if (currentUnit <= rule.threshold) {
-        if (rule.armed && rule.lastTriggeredDate !== rate.date) {
-          const next: AlertRule = {...rule, armed: false, lastTriggeredDate: rate.date, lastTriggeredAt: nowMs};
+        if (canNotify && rule.armed && rule.lastTriggeredDate !== rate.date) {
+          const next: AlertRule = {
+            ...rule, armed: false, lastTriggeredDate: rate.date, lastTriggeredAt: nowMs, runtimeUpdatedAt: nowMs,
+          };
           triggers.push({rule: next, unitRate: currentUnit, effectiveDate: rate.date});
           return next;
         }
         return rule;
       }
-      return rule.armed ? rule : {...rule, armed: true};
+      return rule.armed ? rule : {...rule, armed: true, runtimeUpdatedAt: nowMs};
     }
 
     // percentChange: compare against explicit baselineUnitRate (recorded at creation/last trigger)
@@ -185,7 +248,7 @@ export function evaluateAlerts(
       : (Number.isFinite(previousUnit) && previousUnit > 0 ? previousUnit : NaN);
     if (!Number.isFinite(baseline) || !(baseline > 0)) return rule;
     const pctDelta = ((currentUnit - baseline) / baseline) * 100;
-    if (Number.isFinite(pctDelta) && Math.abs(pctDelta) >= rule.threshold && rule.lastTriggeredDate !== rate.date) {
+    if (canNotify && Number.isFinite(pctDelta) && Math.abs(pctDelta) >= rule.threshold && rule.lastTriggeredDate !== rate.date) {
       // Rearm around the new baseline so subsequent alerts require another full threshold move on a later CBU date.
       const next: AlertRule = {
         ...rule,
@@ -193,6 +256,7 @@ export function evaluateAlerts(
         baselineUnitRate: currentUnit,
         lastTriggeredDate: rate.date,
         lastTriggeredAt: nowMs,
+        runtimeUpdatedAt: nowMs,
       };
       triggers.push({rule: next, unitRate: currentUnit, effectiveDate: rate.date, percentDelta: pctDelta});
       return next;
