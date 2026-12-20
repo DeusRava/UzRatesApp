@@ -1,0 +1,117 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body {
+  width: 1024px;
+  height: 500px;
+  overflow: hidden;
+  background: #181B1A;
+  color: #F0F4F2;
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.frame {
+  width: 1024px;
+  height: 500px;
+  padding: 48px 52px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: #181B1A;
+}
+.left {
+  width: 472px;
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+}
+.icon-box {
+  width: 88px;
+  height: 88px;
+  border-radius: 22px;
+  overflow: hidden;
+  border: 1px solid #363E3A;
+  background: #101216;
+  flex-shrink: 0;
+}
+.brand-name {
+  font-size: 64px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1;
+  color: #F0F4F2;
+}
+.accent-bar {
+  width: 56px;
+  height: 4px;
+  border-radius: 2px;
+  background: #76D7BA;
+}
+.headline {
+  font-size: 36px;
+  font-weight: 500;
+  line-height: 1.22;
+  letter-spacing: -0.015em;
+  color: #F0F4F2;
+}
+.right {
+  position: relative;
+  width: 432px;
+  height: 460px;
+}
+.phone {
+  position: absolute;
+  border-radius: 26px;
+  padding: 6px;
+  background: #101216;
+  border: 1px solid #363E3A;
+  box-shadow: 0 22px 48px rgba(0, 0, 0, 0.52);
+}
+.phone img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 20px;
+}
+.phone-back {
+  width: 228px;
+  right: 0;
+  top: 48px;
+  opacity: 0.9;
+}
+.phone-front {
+  width: 248px;
+  left: 0;
+  top: 10px;
+  border-color: #71857C;
+}
+</style></head>
+<body>
+  <div class="frame">
+    <div class="left">
+      <div class="brand">
+        <div class="icon-box">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="100%" height="100%">
+  <rect width="108" height="108" fill="#101216" />
+  <g fill="none" stroke="#76D7BA" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M31,42 L77,42 M66,31 L77,42 L66,53" />
+    <path d="M77,66 L31,66 M42,55 L31,66 L42,77" />
+  </g>
+</svg>
+</div>
+        <div class="brand-name">UzRates</div>
+      </div>
+      <div class="accent-bar"></div>
+      <div class="headline">Uzbekistan CBU &amp; bank rates in one place</div>
+    </div>
+    <div class="right">
+      <div class="phone phone-back"><img src="raw/en/03-banks.png" alt="Banks"></div>
+      <div class="phone phone-front"><img src="raw/en/01-rates.png" alt="Rates"></div>
+    </div>
+  </div>
+</body></html>
