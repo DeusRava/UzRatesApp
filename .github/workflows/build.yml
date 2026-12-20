@@ -25,16 +25,38 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Setup Android SDK and Command-line Tools
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          CMDLINE_BIN=""
+          if [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+            CMDLINE_BIN="$SDK_ROOT/cmdline-tools/latest/bin"
+          else
+            LATEST_TOOLS="$(find "$SDK_ROOT/cmdline-tools" -maxdepth 3 -type f -name sdkmanager 2>/dev/null | sort -V | tail -n 1)"
+            if [ -n "$LATEST_TOOLS" ]; then
+              CMDLINE_BIN="$(dirname "$LATEST_TOOLS")"
+            fi
+          fi
+          if [ -z "$CMDLINE_BIN" ]; then
+            echo "sdkmanager not found under $SDK_ROOT/cmdline-tools" >&2
+            exit 1
+          fi
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "$CMDLINE_BIN" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          export PATH="$CMDLINE_BIN:$PATH"
+          command -v sdkmanager
+          yes | sdkmanager --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
+          sdkmanager --sdk_root="$SDK_ROOT" --install \
+            "platforms;android-37.0" \
+            "build-tools;37.0.0" \
+            "build-tools;36.0.0" \
+            "ndk;28.2.13676358" \
+            "cmake;3.22.1"
+          yes | sdkmanager --sdk_root="$SDK_ROOT" --licenses >/dev/null || true
       - run: npm ci --ignore-scripts --strict-peer-deps
       - run: npm run check
-      - name: Install Android SDK packages
-        run: |
-          command -v sdkmanager
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager --install "platforms;android-37.0" "build-tools;37.0.0" "build-tools;36.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
-          yes | sdkmanager --licenses >/dev/null || true
       - name: Run Kotlin JVM unit tests
         run: bash android/gradlew -p android :app:testDebugUnitTest --max-workers=3
       - name: Build Android APK, AAB, and run lint
