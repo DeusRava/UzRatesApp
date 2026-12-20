@@ -7,6 +7,7 @@ import {PreferencesProvider, usePreferences} from './src/PreferencesContext';
 import {RatesProvider} from './src/RatesContext';
 import {ThemeProvider, useTheme} from './src/ThemeContext';
 import RatesScreen from './src/screens/RatesScreen';
+import BanksScreen from './src/screens/BanksScreen';
 import ConverterScreen from './src/screens/ConverterScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
 import {Action, Icon, Label} from './src/ui';
@@ -16,6 +17,7 @@ import {appInfo} from './src/nativeInfo';
 const Tab = createBottomTabNavigator<Tabs>();
 const tabIcons = {
   Rates: 'rates',
+  Banks: 'bank',
   Converter: 'swap',
   Settings: 'settings',
 } as const;
@@ -83,6 +85,7 @@ function ThemedApp() {
           sceneStyle: {backgroundColor: colors.canvas},
         }}>
           <Tab.Screen name="Rates" component={RatesScreen}/>
+          <Tab.Screen name="Banks" component={BanksScreen}/>
           <Tab.Screen name="Converter" component={ConverterScreen}/>
           <Tab.Screen name="Settings" component={SettingsScreen}/>
         </Tab.Navigator>

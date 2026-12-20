@@ -382,3 +382,113 @@ test('history cache is bounded, handles corruption and supports offline fallback
   assert.equal(offlineRes.partialError, true);
   assert.equal(offlineRes.points.length, r1.points.length);
 });
+
+const {
+  BANKS_CACHE_KEY, availableBankCurrencies, filterAndSortBankQuotes, findBestOffers,
+  isQuoteStale, parseHamkorbank, parseSqb, parseXalqBank, refreshBankRates, restoreBankRates,
+} = require('../src/utils/banks.ts');
+
+test('bank parsers validate contracts, scale tiyin vs UZS and separate channels', () => {
+  const now = Date.parse('2026-12-19T12:00:00+05:00');
+  const hamkor = parseHamkorbank({
+    status: 'Success',
+    data: [
+      {currency_char: 'USD', destination_code: '2', buying_rate: 1206000, selling_rate: 1217000, begin_date: '2026-12-19T00:00:00+05:00'},
+      {currency_char: 'USD', destination_code: '7', buying_rate: 1207000, selling_rate: 1216000, begin_date: '2026-12-19T00:00:00+05:00'},
+      {currency_char: 'XAU', destination_code: '7', buying_rate: 160000000, selling_rate: 170000000},
+    ],
+  }, now);
+  assert.equal(hamkor.length, 2);
+  assert.equal(hamkor[0].channel, 'cash');
+  assert.equal(hamkor[0].buy, 12060);
+  assert.equal(hamkor[0].sell, 12170);
+  assert.equal(hamkor[1].channel, 'card');
+  assert.equal(hamkor[1].buy, 12070);
+
+  const sqb = parseSqb({
+    data: {
+      offline: [{code: 'USD', buy: 1206000, sell: 1217000}, {code: 'RUB', buy: 0, sell: 14600}],
+      online: [{code: 'USD', buy: 12080, sell: 12150}],
+      juridic: [{code: 'USD', buy: 1210100, sell: 1216100}],
+    },
+  }, now);
+  assert.equal(sqb.find(q => q.channel === 'cash' && q.currency === 'USD').buy, 12060);
+  assert.equal(sqb.find(q => q.channel === 'cash' && q.currency === 'RUB').buy, null);
+  assert.equal(sqb.find(q => q.channel === 'cash' && q.currency === 'RUB').sell, 146);
+  assert.equal(sqb.find(q => q.channel === 'card' && q.currency === 'USD').buy, 12080);
+  assert.equal(sqb.find(q => q.channel === 'noncash' && q.currency === 'USD').buy, 12101);
+
+  const xb = parseXalqBank([
+    {title: 'USD', DESTINATION: 2, BUYING_RATE: '12065', SELLING_RATE: '12130', DATE_BEGIN: '19.12.2026 09:00:00'},
+    {title: 'EUR', DESTINATION: 7, BUYING_RATE: '12000', SELLING_RATE: '0', DATE_BEGIN: '02.06.2026 09:00:00'},
+  ], now);
+  assert.equal(xb[0].channel, 'cash');
+  assert.equal(xb[0].buy, 12065);
+  assert.equal(xb[1].channel, 'card');
+  assert.equal(xb[1].sell, null);
+  assert.equal(isQuoteStale(xb[0], now), false);
+  assert.equal(isQuoteStale(xb[1], now), true);
+
+  assert.throws(() => parseHamkorbank({status: 'Error', data: []}, now));
+  assert.throws(() => parseSqb({data: {}}, now));
+  assert.throws(() => parseXalqBank([], now));
+});
+
+test('bank comparison isolates channels, excludes stale quotes and sorts reliably', () => {
+  const now = Date.parse('2026-12-19T12:00:00+05:00');
+  const staleTime = Date.parse('2026-12-10T09:00:00+05:00');
+  const quotes = [
+    {bankId: 'a', bankName: 'Alpha', sourceHost: 'a.uz', currency: 'USD', channel: 'cash', buy: 12050, sell: 12150, updatedAt: now, timestampSource: 'published'},
+    {bankId: 'b', bankName: 'Beta', sourceHost: 'b.uz', currency: 'USD', channel: 'cash', buy: 12080, sell: 12130, updatedAt: now, timestampSource: 'published'},
+    {bankId: 'c', bankName: 'OldBank', sourceHost: 'c.uz', currency: 'USD', channel: 'cash', buy: 12999, sell: 11000, updatedAt: staleTime, timestampSource: 'published'},
+    {bankId: 'd', bankName: 'CardBank', sourceHost: 'd.uz', currency: 'USD', channel: 'card', buy: 12200, sell: 12100, updatedAt: now, timestampSource: 'published'},
+  ];
+  const cashUsd = filterAndSortBankQuotes(quotes, 'cash', 'USD', '', 'bestBuy', now);
+  assert.deepEqual(cashUsd.map(q => q.bankId), ['b', 'a', 'c']);
+  const best = findBestOffers(cashUsd, now);
+  assert.deepEqual(best, {bestBuy: 12080, bestSell: 12130});
+  const bySell = filterAndSortBankQuotes(quotes, 'cash', 'USD', '', 'bestSell', now);
+  assert.deepEqual(bySell.map(q => q.bankId), ['b', 'a', 'c']);
+  const searchFiltered = filterAndSortBankQuotes(quotes, 'cash', 'USD', 'alpha', 'bank', now);
+  assert.deepEqual(searchFiltered.map(q => q.bankId), ['a']);
+  assert.deepEqual(availableBankCurrencies(quotes, 'card', ['USD', 'EUR']), ['USD']);
+});
+
+test('bank refresh isolates independent provider failures and persists offline cache', async t => {
+  const disk = new Map();
+  const memStorage = {
+    getItem: async key => disk.get(key) ?? null,
+    setItem: async (key, value) => { disk.set(key, value); },
+  };
+  const providers = [
+    {
+      bankId: 'hamkorbank', bankName: 'Hamkorbank', sourceHost: 'api-dbo.hamkorbank.uz', url: 'https://example.test/hamkor',
+      parse: parseHamkorbank,
+    },
+    {
+      bankId: 'sqb', bankName: 'SQB', sourceHost: 'sqb.uz', url: 'https://example.test/sqb',
+      parse: parseSqb,
+    },
+  ];
+  const fetch = t.mock.method(globalThis, 'fetch', async url => {
+    if (url.endsWith('/hamkor')) {
+      return Response.json({
+        status: 'Success',
+        data: [{currency_char: 'USD', destination_code: '2', buying_rate: 1206000, selling_rate: 1217000, begin_date: '2026-12-19T00:00:00+05:00'}],
+      });
+    }
+    return new Response(null, {status: 503});
+  });
+
+  const snap = await refreshBankRates(memStorage, undefined, providers);
+  assert.equal(snap.quotes.length, 1);
+  assert.equal(snap.statuses.find(s => s.bankId === 'hamkorbank').ok, true);
+  assert.equal(snap.statuses.find(s => s.bankId === 'sqb').ok, false);
+  assert.ok(disk.has(BANKS_CACHE_KEY));
+  const restored = await restoreBankRates(memStorage);
+  assert.equal(restored.quotes.length, 1);
+  assert.equal(restored.quotes[0].buy, 12060);
+
+  fetch.mock.mockImplementation(async () => { throw Error('offline'); });
+  await assert.rejects(refreshBankRates(memStorage, restored, providers));
+});
