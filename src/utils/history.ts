@@ -185,6 +185,28 @@ async function bounded<T>(work: Promise<T>, ms: number, controller?: AbortContro
   }
 }
 
+export function pruneCoveredPeriods(
+  points: HistoryPoint[],
+  coveredPeriods?: Partial<Record<HistoryPeriod, string>>,
+): Partial<Record<HistoryPeriod, string>> {
+  if (!points.length || !coveredPeriods) return {};
+  const earliestIso = points[0].iso;
+  const pruned: Partial<Record<HistoryPeriod, string>> = {};
+  for (const period of HISTORY_PERIODS) {
+    const anchorIso = coveredPeriods[period];
+    if (typeof anchorIso !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(anchorIso)) continue;
+    const sampleDates = buildSampleDates(anchorIso, period);
+    const windowStart = sampleDates[0];
+    const windowSlack = addUtcDays(windowStart, 7);
+    const periodPoints = filterPointsForPeriod(points, anchorIso, period);
+    // Eviction of older points invalidates coverage for periods whose start predates earliest remaining point.
+    if (earliestIso <= windowSlack && periodPoints.length >= Math.min(2, sampleDates.length)) {
+      pruned[period] = anchorIso;
+    }
+  }
+  return pruned;
+}
+
 export function sanitizeHistoryCache(raw: unknown): HistoryCacheStore {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
   const entries = Object.entries(raw as Record<string, unknown>);
@@ -199,13 +221,14 @@ export function sanitizeHistoryCache(raw: unknown): HistoryCacheStore {
       .map(item => normalizeHistoryRecord(item ? {...(item as object), code} : null, code))
       .filter((pt): pt is HistoryPoint => pt !== null))
       .slice(-MAX_ENTRIES_PER_CURRENCY);
-    const coveredPeriods: Partial<Record<HistoryPeriod, string>> = {};
+    const rawCovered: Partial<Record<HistoryPeriod, string>> = {};
     if (entry.coveredPeriods && typeof entry.coveredPeriods === 'object') {
       for (const period of HISTORY_PERIODS) {
         const val = (entry.coveredPeriods as Record<string, unknown>)[period];
-        if (typeof val === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(val)) coveredPeriods[period] = val;
+        if (typeof val === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(val)) rawCovered[period] = val;
       }
     }
+    const coveredPeriods = pruneCoveredPeriods(points, rawCovered);
     if (points.length) valid.push([code, {updatedAt, points, ...(Object.keys(coveredPeriods).length ? {coveredPeriods} : {})}]);
   }
   valid.sort((a, b) => b[1].updatedAt - a[1].updatedAt);
@@ -231,6 +254,37 @@ export async function writeHistoryCache(storage: Storage, store: HistoryCacheSto
   }
 }
 
+let historyWriteQueue: Promise<unknown> = Promise.resolve();
+
+function enqueueHistoryCacheUpdate(
+  storage: Storage,
+  code: string,
+  incomingPoints: HistoryPoint[],
+  coveredPeriod?: {period: HistoryPeriod; anchorIso: string},
+): Promise<boolean> {
+  const task = historyWriteQueue.then(async () => {
+    const latestStore = await readHistoryCache(storage);
+    const latestEntry = latestStore[code];
+    const mergedPoints = mergeHistoryPoints(latestEntry?.points ?? [], incomingPoints)
+      .slice(-MAX_ENTRIES_PER_CURRENCY);
+    const nextCovered = pruneCoveredPeriods(mergedPoints, {
+      ...(latestEntry?.coveredPeriods ?? {}),
+      ...(coveredPeriod ? {[coveredPeriod.period]: coveredPeriod.anchorIso} : {}),
+    });
+    const nextStore: HistoryCacheStore = {
+      ...latestStore,
+      [code]: {
+        updatedAt: Date.now(),
+        points: mergedPoints,
+        ...(Object.keys(nextCovered).length ? {coveredPeriods: nextCovered} : {}),
+      },
+    };
+    return writeHistoryCache(storage, nextStore);
+  });
+  historyWriteQueue = task.catch(() => false);
+  return task;
+}
+
 class RateLimitError extends Error {}
 
 const inFlightDateRequests = new Map<string, Promise<HistoryPoint | null>>();
@@ -245,17 +299,20 @@ async function fetchSingleDate(code: string, iso: string): Promise<HistoryPoint 
     for (let attempt = 0; ; attempt++) {
       const controller = new AbortController();
       try {
-        const response = await bounded(fetch(url, {signal: controller.signal}), REQUEST_TIMEOUT_MS, controller);
-        if (response.status === 429) throw new RateLimitError('Rate limited');
-        if (!response.ok) {
-          if (response.status >= 500 || response.status === 408) throw Error(`HTTP ${response.status}`);
-          return null;
-        }
-        const json = await bounded(response.json(), REQUEST_TIMEOUT_MS, controller);
-        if (!Array.isArray(json) || !json.length) return null;
-        return normalizeHistoryRecord(json[0], code);
+        return await bounded((async () => {
+          const response = await fetch(url, {signal: controller.signal});
+          if (response.status === 429) throw new RateLimitError('Rate limited');
+          if (!response.ok) {
+            if (response.status >= 500 || response.status === 408) throw Error(`HTTP ${response.status}`);
+            return null;
+          }
+          const json = await response.json();
+          if (!Array.isArray(json) || !json.length) return null;
+          return normalizeHistoryRecord(json[0], code);
+        })(), REQUEST_TIMEOUT_MS, controller);
       } catch (error) {
         if (error instanceof RateLimitError) throw error;
+        if (error instanceof SyntaxError) return null;
         if (attempt >= 1) throw error;
         await new Promise<void>(resolve => setTimeout(resolve, 400));
       }
@@ -348,15 +405,8 @@ export function loadCurrencyHistory(
     const merged = mergeHistoryPoints(basePoints, fetched);
     let cacheWriteFailed = false;
     if (fetched.length > 0 || (anchorPoint && !existingEntry) || failedCount === 0) {
-      const coveredPeriods = {
-        ...(existingEntry?.coveredPeriods ?? {}),
-        ...(failedCount === 0 && !rateLimited ? {[period]: anchorIso} : {}),
-      };
-      const nextStore: HistoryCacheStore = {
-        ...store,
-        [rate.code]: {updatedAt: Date.now(), points: merged.slice(-MAX_ENTRIES_PER_CURRENCY), coveredPeriods},
-      };
-      cacheWriteFailed = !(await writeHistoryCache(storage, nextStore));
+      const covered = failedCount === 0 && !rateLimited ? {period, anchorIso} : undefined;
+      cacheWriteFailed = !(await enqueueHistoryCacheUpdate(storage, rate.code, merged, covered));
     }
 
     const periodPoints = filterPointsForPeriod(merged, anchorIso, period);

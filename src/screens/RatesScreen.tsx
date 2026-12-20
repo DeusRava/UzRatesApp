@@ -1,10 +1,9 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {
-  AccessibilityInfo, ActivityIndicator, AppState, RefreshControl, SectionList, StyleSheet,
+  AccessibilityInfo, ActivityIndicator, RefreshControl, SectionList, StyleSheet,
   View, findNodeHandle, useWindowDimensions,
 } from 'react-native';
 import type {BottomTabScreenProps} from '@react-navigation/bottom-tabs';
-import {appInfo} from '../nativeInfo';
 import {usePreferences} from '../PreferencesContext';
 import {NoRates, useRates} from '../RatesContext';
 import {useTheme} from '../ThemeContext';
@@ -113,7 +112,7 @@ function ReorderFavoritesSheet({items, onMove, onRemove, onClose}: {
 
 type RateSection = {key: 'favorites' | 'other'; title: string; data: Rate[]};
 
-export default function RatesScreen({navigation}: BottomTabScreenProps<Tabs, 'Rates'>) {
+export default function RatesScreen({navigation, route}: BottomTabScreenProps<Tabs, 'Rates'>) {
   const {rates, refreshing, refresh, cached, message} = useRates();
   const {colors, motionReduced} = useTheme();
   const {language, t, favorites, toggleFavorite, moveFavorite, saveFailed} = usePreferences();
@@ -125,22 +124,21 @@ export default function RatesScreen({navigation}: BottomTabScreenProps<Tabs, 'Ra
   const [reordering, setReordering] = useState(false);
   const rows = useRef(new Map<string, React.ComponentRef<typeof View>>());
   const restoreFocus = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const handledOpenSeq = useRef(0);
   useEffect(() => () => {
     if (restoreFocus.current) clearTimeout(restoreFocus.current);
   }, []);
 
+  const openCode = route.params?.openCode;
+  const openSeq = route.params?.openSeq;
   useEffect(() => {
-    function checkPendingCurrency() {
-      appInfo?.consumePendingCurrency?.().then(pendingCode => {
-        if (pendingCode) setCode(pendingCode);
-      }).catch(() => {});
+    if (!openCode || !openSeq || openSeq <= handledOpenSeq.current || !rates.length) return;
+    handledOpenSeq.current = openSeq;
+    if (rates.some(rate => rate.code === openCode)) {
+      setCode(openCode);
     }
-    checkPendingCurrency();
-    const sub = AppState.addEventListener('change', state => {
-      if (state === 'active') checkPendingCurrency();
-    });
-    return () => sub.remove();
-  }, []);
+    navigation.setParams({openCode: undefined, openSeq: undefined});
+  }, [openCode, openSeq, rates, navigation]);
 
   const selected = rates.find(rate => rate.code === code);
   const searching = Boolean(search.trim());

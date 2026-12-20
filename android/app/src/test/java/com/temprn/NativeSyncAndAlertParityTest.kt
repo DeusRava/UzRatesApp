@@ -198,4 +198,28 @@ class NativeSyncAndAlertParityTest {
     assertEquals(12500.0, r2.getDouble("threshold"), 1e-9)
     assertTrue(r2.getBoolean("armed"))
   }
+
+  @Test
+  fun deepLinkPendingCurrencyValidatesConsumesOnceAndSupportsRepeats() {
+    // Drain any prior state
+    MainActivity.consumePendingCurrency()
+
+    // Invalid and UZS codes are rejected
+    assertEquals(null, MainActivity.setPendingCurrency(null))
+    assertEquals(null, MainActivity.setPendingCurrency(""))
+    assertEquals(null, MainActivity.setPendingCurrency("UZS"))
+    assertEquals(null, MainActivity.setPendingCurrency("US"))
+    assertEquals(null, MainActivity.setPendingCurrency("123"))
+    assertEquals(null, MainActivity.consumePendingCurrency())
+
+    // Valid code is normalized and consumed exactly once
+    assertEquals("EUR", MainActivity.setPendingCurrency(" eur "))
+    assertEquals("EUR", MainActivity.consumePendingCurrency())
+    assertEquals(null, MainActivity.consumePendingCurrency())
+
+    // Repeated intent for the same currency works cleanly
+    assertEquals("EUR", MainActivity.setPendingCurrency("EUR"))
+    assertEquals("EUR", MainActivity.consumePendingCurrency())
+    assertEquals(null, MainActivity.consumePendingCurrency())
+  }
 }

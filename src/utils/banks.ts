@@ -69,6 +69,68 @@ function parseUzDateTime(value: unknown): number {
   return Number.isFinite(isoMs) && isoMs > 0 ? isoMs : 0;
 }
 
+const MAX_FUTURE_DRIFT_MS = 24 * 60 * 60 * 1000;
+
+function validQuoteSpread(buy: number | null, sell: number | null): boolean {
+  return !(buy !== null && sell !== null && buy > sell);
+}
+
+function plausibleVsReference(value: number | null, reference: number | null): boolean {
+  if (value === null || reference === null || !(reference > 0)) return true;
+  const ratio = value / reference;
+  return ratio >= 0.1 && ratio <= 5;
+}
+
+function sanitizePublishedTimestamp(published: number, fetchedAt: number): {updatedAt: number; timestampSource: 'published' | 'fetched'} {
+  if (published > 0 && (fetchedAt <= 0 || published <= fetchedAt + MAX_FUTURE_DRIFT_MS)) {
+    return {updatedAt: published, timestampSource: 'published'};
+  }
+  return {updatedAt: fetchedAt, timestampSource: 'fetched'};
+}
+
+/**
+ * Deduplicates quotes by (bankId, channel, currency).
+ * Prefers 'published' over 'fetched', then newer updatedAt.
+ * If two duplicates have identical timestampSource and updatedAt but different rates,
+ * the key is rejected as ambiguous financial data.
+ */
+export function dedupeBankQuotes(quotes: BankQuote[]): BankQuote[] {
+  const byKey = new Map<string, BankQuote | null>();
+  for (const quote of quotes) {
+    const key = `${quote.bankId}:${quote.channel}:${quote.currency}`;
+    if (!byKey.has(key)) {
+      byKey.set(key, quote);
+      continue;
+    }
+    const existing = byKey.get(key);
+    if (existing === null || existing === undefined) {
+      // Previously conflicted at same timestamp; a strictly newer published timestamp may still supersede it? No, reject ambiguous duplicate set.
+      continue;
+    }
+    if (existing.buy === quote.buy && existing.sell === quote.sell &&
+        existing.updatedAt === quote.updatedAt && existing.timestampSource === quote.timestampSource) {
+      continue;
+    }
+    const existingPublished = existing.timestampSource === 'published';
+    const quotePublished = quote.timestampSource === 'published';
+    if (quotePublished !== existingPublished) {
+      if (quotePublished) byKey.set(key, quote);
+      continue;
+    }
+    if (quote.updatedAt !== existing.updatedAt) {
+      if (quote.updatedAt > existing.updatedAt) byKey.set(key, quote);
+      continue;
+    }
+    // Same timestampSource & updatedAt with conflicting rates -> ambiguous, reject both.
+    byKey.set(key, null);
+  }
+  const result: BankQuote[] = [];
+  for (const value of byKey.values()) {
+    if (value !== null) result.push(value);
+  }
+  return result;
+}
+
 export function parseHamkorbank(json: unknown, fetchedAt: number): BankQuote[] {
   if (!json || typeof json !== 'object') throw Error('Invalid Hamkorbank response');
   const body = json as Record<string, unknown>;
@@ -81,11 +143,14 @@ export function parseHamkorbank(json: unknown, fetchedAt: number): BankQuote[] {
     const dst = String(row.destination_code ?? '');
     const channel: BankChannel | null = dst === '2' ? 'cash' : dst === '7' ? 'card' : null;
     if (!currency || !channel) continue;
-    // Verified contract: Hamkorbank rates are denominated in tiyin (1/100 UZS).
+    // Verified live contract: Hamkorbank rates & sb_course are in tiyin (1/100 UZS) per 1 unit.
     const buy = positiveRate(row.buying_rate, 100);
     const sell = positiveRate(row.selling_rate, 100);
-    if (buy === null && sell === null) continue;
+    if ((buy === null && sell === null) || !validQuoteSpread(buy, sell)) continue;
+    const refRate = positiveRate(row.sb_course, 100);
+    if (!plausibleVsReference(buy, refRate) || !plausibleVsReference(sell, refRate)) continue;
     const published = parseUzDateTime(row.begin_date) || parseUzDateTime(row.created_at);
+    const ts = sanitizePublishedTimestamp(published, fetchedAt);
     quotes.push({
       bankId: 'hamkorbank',
       bankName: 'Hamkorbank',
@@ -94,12 +159,13 @@ export function parseHamkorbank(json: unknown, fetchedAt: number): BankQuote[] {
       channel,
       buy,
       sell,
-      updatedAt: published || fetchedAt,
-      timestampSource: published ? 'published' : 'fetched',
+      updatedAt: ts.updatedAt,
+      timestampSource: ts.timestampSource,
     });
   }
-  if (!quotes.length) throw Error('Empty Hamkorbank quotes');
-  return quotes;
+  const deduped = dedupeBankQuotes(quotes);
+  if (!deduped.length) throw Error('Empty Hamkorbank quotes');
+  return deduped;
 }
 
 export function parseSqb(json: unknown, fetchedAt: number): BankQuote[] {
@@ -107,7 +173,7 @@ export function parseSqb(json: unknown, fetchedAt: number): BankQuote[] {
   const data = (json as Record<string, unknown>).data;
   if (!data || typeof data !== 'object') throw Error('Invalid SQB payload');
   const groups = data as Record<string, unknown>;
-  // Verified contract: offline & juridic are in tiyin (/100); online is in UZS (/1).
+  // Verified live contract: offline & juridic are in tiyin (/100); online is in UZS (/1).
   const mapping: Array<[string, BankChannel, number]> = [
     ['offline', 'cash', 100],
     ['online', 'card', 1],
@@ -122,9 +188,16 @@ export function parseSqb(json: unknown, fetchedAt: number): BankQuote[] {
       const row = raw as Record<string, unknown>;
       const currency = validFiatCode(row.code);
       if (!currency) continue;
-      const buy = positiveRate(row.buy, divisor);
-      const sell = positiveRate(row.sell, divisor);
-      if (buy === null && sell === null) continue;
+      let unit = 1;
+      if (row.unit !== undefined && row.unit !== null) {
+        const parsedUnit = positiveRate(row.unit, 1);
+        if (parsedUnit === null || !Number.isSafeInteger(parsedUnit) || parsedUnit > 10000) continue;
+        unit = parsedUnit;
+      }
+      const scale = divisor * unit;
+      const buy = positiveRate(row.buy, scale);
+      const sell = positiveRate(row.sell, scale);
+      if ((buy === null && sell === null) || !validQuoteSpread(buy, sell)) continue;
       quotes.push({
         bankId: 'sqb',
         bankName: 'SQB',
@@ -138,8 +211,9 @@ export function parseSqb(json: unknown, fetchedAt: number): BankQuote[] {
       });
     }
   }
-  if (!quotes.length) throw Error('Empty SQB quotes');
-  return quotes;
+  const deduped = dedupeBankQuotes(quotes);
+  if (!deduped.length) throw Error('Empty SQB quotes');
+  return deduped;
 }
 
 export function parseXalqBank(json: unknown, fetchedAt: number): BankQuote[] {
@@ -152,10 +226,14 @@ export function parseXalqBank(json: unknown, fetchedAt: number): BankQuote[] {
     const dst = Number(row.DESTINATION);
     const channel: BankChannel | null = dst === 2 ? 'cash' : dst === 5 ? 'noncash' : dst === 7 ? 'card' : null;
     if (!currency || !channel) continue;
+    // Verified live contract: BUYING_RATE, SELLING_RATE & EQUIVAL (CBU ref) are in UZS (/1) per 1 unit.
     const buy = positiveRate(row.BUYING_RATE, 1);
     const sell = positiveRate(row.SELLING_RATE, 1);
-    if (buy === null && sell === null) continue;
+    if ((buy === null && sell === null) || !validQuoteSpread(buy, sell)) continue;
+    const refRate = positiveRate(row.EQUIVAL, 1);
+    if (!plausibleVsReference(buy, refRate) || !plausibleVsReference(sell, refRate)) continue;
     const published = parseUzDateTime(row.DATE_BEGIN);
+    const ts = sanitizePublishedTimestamp(published, fetchedAt);
     quotes.push({
       bankId: 'xalqbank',
       bankName: 'Xalq Banki',
@@ -164,12 +242,13 @@ export function parseXalqBank(json: unknown, fetchedAt: number): BankQuote[] {
       channel,
       buy,
       sell,
-      updatedAt: published || fetchedAt,
-      timestampSource: published ? 'published' : 'fetched',
+      updatedAt: ts.updatedAt,
+      timestampSource: ts.timestampSource,
     });
   }
-  if (!quotes.length) throw Error('Empty Xalq Banki quotes');
-  return quotes;
+  const deduped = dedupeBankQuotes(quotes);
+  if (!deduped.length) throw Error('Empty Xalq Banki quotes');
+  return deduped;
 }
 
 export interface BankProvider {
@@ -304,13 +383,14 @@ export function sanitizeBankSnapshot(raw: unknown): BankSnapshot | null {
     const channel = BANK_CHANNELS.find(c => c === r.channel);
     const buy = r.buy === null ? null : positiveRate(r.buy, 1);
     const sell = r.sell === null ? null : positiveRate(r.sell, 1);
-    if (!currency || !channel || (buy === null && sell === null)) continue;
+    if (!currency || !channel || (buy === null && sell === null) || !validQuoteSpread(buy, sell)) continue;
     if (typeof r.bankId !== 'string' || typeof r.bankName !== 'string' || typeof r.sourceHost !== 'string') continue;
     const updatedAt = typeof r.updatedAt === 'number' && Number.isSafeInteger(r.updatedAt) && r.updatedAt > 0 ? r.updatedAt : 0;
     const timestampSource = r.timestampSource === 'published' && updatedAt > 0 ? 'published' : 'fetched';
     quotes.push({bankId: r.bankId, bankName: r.bankName, sourceHost: r.sourceHost, currency, channel, buy, sell, updatedAt, timestampSource});
   }
-  if (!quotes.length) return null;
+  const deduped = dedupeBankQuotes(quotes);
+  if (!deduped.length) return null;
   const savedAt = typeof obj.savedAt === 'number' && Number.isSafeInteger(obj.savedAt) && obj.savedAt > 0 ? obj.savedAt : 0;
   const fetchedAt = typeof obj.fetchedAt === 'number' && Number.isSafeInteger(obj.fetchedAt) && obj.fetchedAt > 0 ? obj.fetchedAt : savedAt;
   const statuses: BankProviderStatus[] = Array.isArray(obj.statuses)
@@ -324,7 +404,7 @@ export function sanitizeBankSnapshot(raw: unknown): BankSnapshot | null {
         fetchedAt: typeof s.fetchedAt === 'number' && Number.isSafeInteger(s.fetchedAt) ? s.fetchedAt : 0,
       }))
     : [];
-  return {quotes, statuses, savedAt, fetchedAt};
+  return {quotes: deduped, statuses, savedAt, fetchedAt};
 }
 
 export async function restoreBankRates(storage: Storage): Promise<BankSnapshot> {
@@ -341,14 +421,12 @@ async function fetchProvider(provider: BankProvider): Promise<{quotes: BankQuote
   const controller = new AbortController();
   const fetchedAt = Date.now();
   try {
-    const response = await bounded(
-      fetch(provider.url, {signal: controller.signal, headers: {Accept: 'application/json'}}),
-      REQUEST_TIMEOUT_MS,
-      controller,
-    );
-    if (!response.ok) throw Error(`HTTP ${response.status}`);
-    const json = await bounded(response.json(), REQUEST_TIMEOUT_MS, controller);
-    const quotes = provider.parse(json, fetchedAt);
+    const quotes = await bounded((async () => {
+      const response = await fetch(provider.url, {signal: controller.signal, headers: {Accept: 'application/json'}});
+      if (!response.ok) throw Error(`HTTP ${response.status}`);
+      const json = await response.json();
+      return provider.parse(json, fetchedAt);
+    })(), REQUEST_TIMEOUT_MS, controller);
     return {
       quotes,
       status: {bankId: provider.bankId, bankName: provider.bankName, sourceHost: provider.sourceHost, ok: true, fetchedAt},

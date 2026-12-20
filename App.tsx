@@ -1,7 +1,7 @@
-import React, {useEffect, useState} from 'react';
-import {AppState, Keyboard, StatusBar, StyleSheet, View, useWindowDimensions} from 'react-native';
+import React, {useCallback, useEffect, useRef, useState} from 'react';
+import {AppState, DeviceEventEmitter, Keyboard, StatusBar, StyleSheet, View, useWindowDimensions} from 'react-native';
 import {SafeAreaProvider, SafeAreaView, initialWindowMetrics} from 'react-native-safe-area-context';
-import {DarkTheme, DefaultTheme, NavigationContainer} from '@react-navigation/native';
+import {DarkTheme, DefaultTheme, NavigationContainer, useNavigationContainerRef} from '@react-navigation/native';
 import {createBottomTabNavigator, type BottomTabBarProps} from '@react-navigation/bottom-tabs';
 import {PreferencesProvider, usePreferences} from './src/PreferencesContext';
 import {RatesProvider} from './src/RatesContext';
@@ -64,19 +64,49 @@ function TabBar({state, navigation}: BottomTabBarProps) {
 function ThemedApp() {
   const {name, colors, ready, motionReduced} = useTheme();
   const {ready: preferencesReady} = usePreferences();
+  const navigationRef = useNavigationContainerRef<Tabs>();
+  const [navReady, setNavReady] = useState(false);
+  const openSeq = useRef(0);
   const dark = name !== 'light';
+
+  const consumeDeepLink = useCallback(() => {
+    if (!navigationRef.isReady()) return;
+    appInfo?.consumePendingCurrency?.().then(pendingCode => {
+      const code = pendingCode?.trim().toUpperCase();
+      if (code && /^[A-Z]{3}$/.test(code) && code !== 'UZS' && navigationRef.isReady()) {
+        openSeq.current += 1;
+        navigationRef.navigate('Rates', {openCode: code, openSeq: openSeq.current});
+      }
+    }).catch(() => {});
+  }, [navigationRef]);
+
   useEffect(() => {
     appInfo?.setLightNavigation(!dark);
     const listener = AppState.addEventListener('change', state => {
-      if (state === 'active') appInfo?.setLightNavigation(!dark);
+      if (state === 'active') {
+        appInfo?.setLightNavigation(!dark);
+        consumeDeepLink();
+      }
     });
-    return () => listener.remove();
-  }, [dark]);
+    const intentSub = DeviceEventEmitter.addListener('uzrates:openCurrency', consumeDeepLink);
+    return () => {
+      listener.remove();
+      intentSub.remove();
+    };
+  }, [dark, consumeDeepLink]);
+
+  useEffect(() => {
+    if (ready && preferencesReady && navReady) consumeDeepLink();
+  }, [ready, preferencesReady, navReady, consumeDeepLink]);
+
   const base = dark ? DarkTheme : DefaultTheme;
   return <SafeAreaView edges={['top', 'left', 'right']} style={[styles.app, {backgroundColor: colors.canvas}]}>
     <StatusBar barStyle={dark ? 'light-content' : 'dark-content'}/>
     <RatesProvider>
-      {ready && preferencesReady && <NavigationContainer theme={{...base, colors: {
+      {ready && preferencesReady && <NavigationContainer
+        ref={navigationRef}
+        onReady={() => setNavReady(true)}
+        theme={{...base, colors: {
         ...base.colors, background: colors.canvas, card: colors.surface,
         text: colors.text, border: colors.divider, primary: colors.accent, notification: colors.accent,
       }}}>

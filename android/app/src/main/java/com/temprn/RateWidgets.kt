@@ -60,6 +60,7 @@ object WidgetRenderer {
 
   private fun openCurrencyPendingIntent(context: Context, code: String, reqCode: Int): PendingIntent {
     val intent = Intent(context, MainActivity::class.java).apply {
+      action = "com.temprn.OPEN_WIDGET_${reqCode}_$code"
       flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
       putExtra(MainActivity.EXTRA_OPEN_CURRENCY, code)
     }

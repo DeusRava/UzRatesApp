@@ -578,7 +578,8 @@ test('proguard rules retain WorkManager RoomDatabase_Impl and ListenableWorker c
 });
 
 const {calculateExchange, compareBankSavings} = require('../src/utils/exchangeCalculator.ts');
-const {isQuoteComparableFresh, isQuoteFreshnessUnverified, sanitizeBankSnapshot} = require('../src/utils/banks.ts');
+const {dedupeBankQuotes, isQuoteComparableFresh, isQuoteFreshnessUnverified, sanitizeBankSnapshot} = require('../src/utils/banks.ts');
+const {pruneCoveredPeriods} = require('../src/utils/history.ts');
 const {STRINGS} = require('../src/utils/i18n.ts');
 
 test('exchange calculator handles buy/sell, direct/reverse, fees, rounding and CBU nominal normalization', () => {
@@ -721,7 +722,7 @@ test('P0-2: offline bank freshness uses actual time and rejects zero-timestamp p
     quotes: [
       {bankId: 'hamkorbank', bankName: 'Hamkorbank', sourceHost: 'api-dbo.hamkorbank.uz', currency: 'USD', channel: 'cash', buy: 12060, sell: 12170, updatedAt: fiveDaysAgo, timestampSource: 'published'},
       {bankId: 'xalqbank', bankName: 'Xalq Banki', sourceHost: 'xb.uz', currency: 'USD', channel: 'cash', buy: 12070, sell: 12130, updatedAt: fiveDaysAgo, timestampSource: 'published'},
-      {bankId: 'zero', bankName: 'ZeroTime', sourceHost: 'zero.uz', currency: 'USD', channel: 'cash', buy: 12999, sell: 11000, updatedAt: 0, timestampSource: 'published'},
+      {bankId: 'zero', bankName: 'ZeroTime', sourceHost: 'zero.uz', currency: 'USD', channel: 'cash', buy: 12080, sell: 12120, updatedAt: 0, timestampSource: 'published'},
     ],
   });
   assert.ok(cachedSnap);
@@ -921,4 +922,97 @@ test('P1-4: selectNewerSnapshot prefers newer native snapshot and rejects regres
   };
   assert.equal(selectNewerSnapshot(local, truncatedNative).fromNative, false);
   assert.equal(parseNativeSnapshot('{bad'), null);
+});
+
+test('P1-6/P0-6: bank parsers deduplicate quotes, resolve conflicts safely, normalize units and reject anomalies', () => {
+  const now = Date.parse('2026-12-19T12:00:00+05:00');
+  // Duplicate Hamkorbank USD rows with different timestamps -> keeps newer published row only.
+  const hamkorDup = parseHamkorbank({
+    status: 'Success',
+    data: [
+      {currency_char: 'USD', destination_code: '2', buying_rate: 1205000, selling_rate: 1216000, sb_course: 1211867, begin_date: '2026-12-18T09:00:00+05:00'},
+      {currency_char: 'USD', destination_code: '2', buying_rate: 1206000, selling_rate: 1217000, sb_course: 1211867, begin_date: '2026-12-19T09:00:00+05:00'},
+      // Inverted spread (buy > sell) -> rejected.
+      {currency_char: 'EUR', destination_code: '2', buying_rate: 1350000, selling_rate: 1300000, sb_course: 1310000, begin_date: '2026-12-19T09:00:00+05:00'},
+      // 100x scale anomaly vs sb_course -> rejected.
+      {currency_char: 'GBP', destination_code: '2', buying_rate: 15000, selling_rate: 16000, sb_course: 1550000, begin_date: '2026-12-19T09:00:00+05:00'},
+    ],
+  }, now);
+  assert.equal(hamkorDup.length, 1);
+  assert.equal(hamkorDup[0].currency, 'USD');
+  assert.equal(hamkorDup[0].buy, 12060);
+  // Single bank cannot win best-offer badges against itself.
+  assert.deepEqual(findBestOffers(hamkorDup, now), {bestBuy: null, bestSell: null});
+
+  // Conflicting duplicate quotes at the exact same timestamp are rejected as ambiguous.
+  const conflict = dedupeBankQuotes([
+    {bankId: 'x', bankName: 'X', sourceHost: 'x.uz', currency: 'USD', channel: 'cash', buy: 12000, sell: 12100, updatedAt: now, timestampSource: 'published'},
+    {bankId: 'x', bankName: 'X', sourceHost: 'x.uz', currency: 'USD', channel: 'cash', buy: 12050, sell: 12150, updatedAt: now, timestampSource: 'published'},
+  ]);
+  assert.equal(conflict.length, 0);
+
+  // SQB honors unit > 1 nominal scaling and rejects invalid unit.
+  const sqbScaled = parseSqb({
+    data: {
+      offline: [
+        {code: 'IDR', unit: 10, buy: 640, sell: 700},
+        {code: 'USD', unit: 0, buy: 1206000, sell: 1217000},
+      ],
+    },
+  }, now);
+  assert.equal(sqbScaled.length, 1);
+  assert.equal(sqbScaled[0].currency, 'IDR');
+  assert.equal(sqbScaled[0].buy, 0.64);
+  assert.equal(sqbScaled[0].sell, 0.7);
+
+  // Xalq Banki preserves real wide RUB spread (50/148 vs EQUIVAL 147.47) while rejecting 100x scale corruption.
+  const xb = parseXalqBank([
+    {title: 'RUB', DESTINATION: 2, BUYING_RATE: 50, SELLING_RATE: 148, EQUIVAL: 147.47, DATE_BEGIN: '19.12.2026'},
+    {title: 'USD', DESTINATION: 2, BUYING_RATE: 1206000, SELLING_RATE: 1217000, EQUIVAL: 12118.67, DATE_BEGIN: '19.12.2026'},
+  ], now);
+  assert.equal(xb.length, 1);
+  assert.equal(xb[0].currency, 'RUB');
+  assert.equal(xb[0].buy, 50);
+});
+
+test('P1-7: concurrent history cache writes preserve all currencies and prune evicted coveredPeriods', async t => {
+  const disk = new Map();
+  const memStorage = {
+    getItem: async key => disk.get(key) ?? null,
+    setItem: async (key, value) => {
+      // Simulate async disk latency to expose read-modify-write races.
+      await new Promise(resolve => setTimeout(resolve, 10));
+      disk.set(key, value);
+    },
+  };
+  const usd = {code: 'USD', rate: 12100, nominal: 1, name: 'US Dollar', nameRu: 'Доллар США', diff: 0, date: '19.12.2026'};
+  const eur = {code: 'EUR', rate: 13100, nominal: 1, name: 'Euro', nameRu: 'Евро', diff: 0, date: '19.12.2026'};
+
+  t.mock.method(globalThis, 'fetch', async url => {
+    const m = /\/json\/([A-Z]{3})\/(\d{4}-\d{2}-\d{2})\//.exec(String(url));
+    if (!m) return new Response(null, {status: 404});
+    const [, code, iso] = m;
+    const [y, mo, d] = iso.split('-');
+    return Response.json([{Ccy: code, Rate: code === 'USD' ? '12050' : '13050', Nominal: '1', Date: `${d}.${mo}.${y}`}]);
+  });
+
+  await Promise.all([
+    loadCurrencyHistory(memStorage, usd, '7D'),
+    loadCurrencyHistory(memStorage, eur, '7D'),
+  ]);
+
+  const saved = await readHistoryCache(memStorage);
+  assert.ok(saved.USD && saved.USD.points.length >= 2, 'USD history preserved');
+  assert.ok(saved.EUR && saved.EUR.points.length >= 2, 'EUR history preserved');
+  assert.equal(saved.USD.coveredPeriods?.['7D'], '2026-12-19');
+  assert.equal(saved.EUR.coveredPeriods?.['7D'], '2026-12-19');
+
+  // Eviction of older points invalidates 1Y coverage while keeping 7D coverage intact.
+  const recentPoints = [
+    {iso: '2026-12-12', date: '12.12.2026', rate: 12000, nominal: 1, unitRate: 12000},
+    {iso: '2026-12-19', date: '19.12.2026', rate: 12100, nominal: 1, unitRate: 12100},
+  ];
+  const pruned = pruneCoveredPeriods(recentPoints, {'7D': '2026-12-19', '1Y': '2026-12-19'});
+  assert.equal(pruned['7D'], '2026-12-19');
+  assert.equal(pruned['1Y'], undefined);
 });

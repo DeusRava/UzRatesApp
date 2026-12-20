@@ -1,5 +1,5 @@
 export type Tabs = {
-  Rates: undefined;
+  Rates: {openCode?: string; openSeq?: number} | undefined;
   Banks: undefined;
   Converter: {preset?: {code: string; amount: string}} | undefined;
   Settings: undefined;

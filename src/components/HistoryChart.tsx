@@ -228,7 +228,7 @@ export function HistorySection({rate}: {rate: Rate}) {
           <Label role="caption" tone="muted" style={right}>{formatDate(points[points.length - 1].date, language)}</Label>
         </View>
 
-        {period !== '7D' && <Label role="caption" tone="secondary">
+        {(period !== '7D' || points.length < 5) && <Label role="caption" tone="secondary">
           {t.history.sampledDisclosure(points.length)}
         </Label>}
 
