@@ -1,5 +1,6 @@
 import React, {createContext, useContext, useEffect, useRef, useState} from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import {appInfo} from './nativeInfo';
 import {usePreferences} from './PreferencesContext';
 import {announce, Status} from './ui';
 import {restoreRates, refreshRates, type Snapshot} from './utils/api';
@@ -26,6 +27,7 @@ function useRatesState() {
       const data = await refreshRates(AsyncStorage, previous.rates);
       setSnapshot(data);
       setCached(false);
+      appInfo?.syncRatesSnapshot?.(JSON.stringify({rates: data.rates, savedAt: data.savedAt || data.retrievedAt || 0})).catch(() => {});
       if (!data.savedAt) setMessageKey('ratesLoadedUnsaved');
       if (manual) {
         const s = stringsRef.current.common;
@@ -46,6 +48,9 @@ function useRatesState() {
       const initial = await restoreRates(AsyncStorage);
       setSnapshot(initial);
       setCached(initial.rates.length > 0);
+      if (initial.rates.length > 0) {
+        appInfo?.syncRatesSnapshot?.(JSON.stringify({rates: initial.rates, savedAt: initial.savedAt})).catch(() => {});
+      }
       await load(initial);
     }
     start();

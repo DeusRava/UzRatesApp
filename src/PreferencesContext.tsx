@@ -1,7 +1,11 @@
 import React, {createContext, useContext, useEffect, useRef, useState} from 'react';
-import {AppState} from 'react-native';
+import {AppState, PermissionsAndroid, Platform} from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {appInfo} from './nativeInfo';
+import {
+  DEFAULT_BG_INTERVAL, readAlerts, readBackgroundInterval, sanitizeAlerts,
+  saveAlerts, saveBackgroundInterval, type AlertRule, type BackgroundInterval,
+} from './utils/alerts';
 import {
   STRINGS, detectSystemLocale, resolveLanguage, type Language, type LanguagePreference,
 } from './utils/i18n';
@@ -9,23 +13,56 @@ import {
   moveFavorite, readFavorites, readLanguage, saveFavorites, saveLanguage, toggleFavorite,
 } from './utils/preferences';
 
+async function requestNotificationPermissionIfNeeded(): Promise<boolean> {
+  if (Platform.OS !== 'android' || Number(Platform.Version) < 33) return true;
+  try {
+    const result = await PermissionsAndroid.request('android.permission.POST_NOTIFICATIONS');
+    return result === PermissionsAndroid.RESULTS.GRANTED;
+  } catch {
+    return false;
+  }
+}
+
 function usePreferencesState() {
   const [languagePreference, setLanguagePreference] = useState<LanguagePreference>('system');
   const [systemLocale, setSystemLocale] = useState<string>(() => appInfo?.locale || detectSystemLocale());
   const [favorites, setFavorites] = useState<string[]>([]);
+  const [alerts, setAlerts] = useState<AlertRule[]>([]);
+  const [backgroundInterval, setBackgroundInterval] = useState<BackgroundInterval>(DEFAULT_BG_INTERVAL);
+  const [widgetCount, setWidgetCount] = useState(0);
+  const [notificationDenied, setNotificationDenied] = useState(false);
   const [ready, setReady] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const pending = useRef(Promise.resolve());
 
+  const language: Language = resolveLanguage(languagePreference, systemLocale);
+
   useEffect(() => {
     let active = true;
-    Promise.all([readLanguage(AsyncStorage), readFavorites(AsyncStorage)]).then(([lang, favs]) => {
-      if (active) {
-        setLanguagePreference(lang);
-        setFavorites(favs);
-        setReady(true);
-      }
+    Promise.all([
+      readLanguage(AsyncStorage),
+      readFavorites(AsyncStorage),
+      readAlerts(AsyncStorage),
+      readBackgroundInterval(AsyncStorage),
+      appInfo?.getNativeStatus?.().catch(() => null) ?? Promise.resolve(null),
+    ]).then(([lang, favs, storedAlerts, interval, nativeStatus]) => {
+      if (!active) return;
+      setLanguagePreference(lang);
+      setFavorites(favs);
+      const nativeAlerts = nativeStatus?.alertsJson ? sanitizeAlerts(JSON.parse(nativeStatus.alertsJson)) : [];
+      const mergedAlerts = storedAlerts.map(rule => {
+        const nativeMatch = nativeAlerts.find(n => n.id === rule.id);
+        return nativeMatch && (nativeMatch.lastTriggeredAt ?? 0) > (rule.lastTriggeredAt ?? 0) ? nativeMatch : rule;
+      });
+      setAlerts(mergedAlerts);
+      setBackgroundInterval(interval);
+      if (nativeStatus) setWidgetCount(nativeStatus.widgetCount);
+      setReady(true);
+      const resolved = resolveLanguage(lang, appInfo?.locale || detectSystemLocale());
+      appInfo?.syncAlerts?.(JSON.stringify(mergedAlerts)).catch(() => {});
+      appInfo?.syncSettings?.(resolved, 'system', interval).catch(() => {});
     });
+
     const listener = AppState.addEventListener('change', state => {
       if (state === 'active') {
         if (appInfo?.getLocale) {
@@ -35,6 +72,21 @@ function usePreferencesState() {
         } else {
           setSystemLocale(detectSystemLocale());
         }
+        appInfo?.getNativeStatus?.().then(status => {
+          if (!active || !status) return;
+          setWidgetCount(status.widgetCount);
+          try {
+            const nativeAlerts = sanitizeAlerts(JSON.parse(status.alertsJson));
+            if (nativeAlerts.length) {
+              setAlerts(current => current.map(rule => {
+                const match = nativeAlerts.find(n => n.id === rule.id);
+                return match && (match.lastTriggeredAt ?? 0) > (rule.lastTriggeredAt ?? 0) ? match : rule;
+              }));
+            }
+          } catch {
+            // ignore malformed native alerts
+          }
+        }).catch(() => {});
       }
     });
     return () => {
@@ -42,6 +94,11 @@ function usePreferencesState() {
       listener.remove();
     };
   }, []);
+
+  useEffect(() => {
+    if (!ready) return;
+    appInfo?.syncSettings?.(language, 'system', backgroundInterval).catch(() => {});
+  }, [ready, language, backgroundInterval]);
 
   function enqueue(work: () => Promise<void>) {
     setSaveFailed(false);
@@ -73,7 +130,55 @@ function usePreferencesState() {
     });
   }
 
-  const language: Language = resolveLanguage(languagePreference, systemLocale);
+  function persistAlerts(next: AlertRule[]) {
+    enqueue(async () => {
+      await saveAlerts(AsyncStorage, next);
+      await appInfo?.syncAlerts?.(JSON.stringify(next)).catch(() => {});
+    });
+  }
+
+  async function upsertAlert(rule: AlertRule) {
+    if (rule.enabled) {
+      const granted = await requestNotificationPermissionIfNeeded();
+      setNotificationDenied(!granted);
+    }
+    setAlerts(current => {
+      const exists = current.some(item => item.id === rule.id);
+      const next = exists ? current.map(item => item.id === rule.id ? rule : item) : [...current, rule];
+      persistAlerts(next);
+      return next;
+    });
+  }
+
+  async function toggleAlertEnabled(id: string) {
+    const target = alerts.find(item => item.id === id);
+    if (target && !target.enabled) {
+      const granted = await requestNotificationPermissionIfNeeded();
+      setNotificationDenied(!granted);
+    }
+    setAlerts(current => {
+      const next = current.map(item => item.id === id ? {...item, enabled: !item.enabled} : item);
+      persistAlerts(next);
+      return next;
+    });
+  }
+
+  function removeAlert(id: string) {
+    setAlerts(current => {
+      const next = current.filter(item => item.id !== id);
+      persistAlerts(next);
+      return next;
+    });
+  }
+
+  function chooseBackgroundInterval(minutes: BackgroundInterval) {
+    setBackgroundInterval(minutes);
+    enqueue(async () => {
+      await saveBackgroundInterval(AsyncStorage, minutes);
+      await appInfo?.syncSettings?.(language, 'system', minutes).catch(() => {});
+    });
+  }
+
   return {
     language,
     languagePreference,
@@ -81,6 +186,14 @@ function usePreferencesState() {
     favorites,
     toggleFavorite: toggleFavoriteCode,
     moveFavorite: moveFavoriteCode,
+    alerts,
+    upsertAlert,
+    toggleAlertEnabled,
+    removeAlert,
+    backgroundInterval,
+    chooseBackgroundInterval,
+    widgetCount,
+    notificationDenied,
     t: STRINGS[language],
     ready,
     saveFailed,

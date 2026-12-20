@@ -1,46 +1,43 @@
-# UzRatesApp 1.6.0 · передача
+# UzRatesApp 1.7.1 · передача
 
 ## Рабочее дерево
 
 - Проект `<repo-root>`.
-- Локальный чекпоинт v1.5.0 сохранён коммитом `1bca7f8` в ветке `dev/v1.5.0` (без тега, без push и без отметки проверки на устройстве).
-- Разработка v1.6.0 ведётся в ветке `dev/v1.6.0` (изменения в рабочем дереве, без коммита и push).
+- Изменения v1.6.0 зафиксированы локальным коммитом `1001edb` в ветке `dev/v1.6.0` (без тега и push; полная регрессия отложена).
+- Разработка v1.7.0 / хотфикс v1.7.1 находятся в рабочем дереве ветки `dev/v1.7.0` (без коммита и push).
 
-## Покрытие проверенных банковских провайдеров
+## Исправление P0-крэша (v1.7.1)
 
-| Банк | Статус | Источник / причина | Каналы | Единицы и время |
-| --- | --- | --- | --- | --- |
-| Hamkorbank | Включён | `https://api-dbo.hamkorbank.uz/webflow/v1/exchanges` (200 JSON) | Наличные (`2`), Карта (`7`) | Тийины (`/100`), `begin_date` / `created_at` |
-| SQB | Включён | `https://sqb.uz/api/site-kurs-api/` (200 JSON) | Наличные (`offline`), Карта (`online`), Безнал (`juridic`) | `offline`/`juridic` `/100`, `online` UZS; время загрузки |
-| Xalq Banki | Включён | `https://xb.uz/api/v1/external/client/default?_f=json&_l=ru` (200 JSON) | Наличные (`2`), Безнал (`5`), Карта (`7`) | UZS, `DATE_BEGIN` (устаревшие >48ч помечаются) |
-| Kapitalbank | Исключён | `403` на сайте, нет открытого JSON API | — | — |
-| Ipak Yuli | Исключён | Только HTML-сайт, `404` на API-путях | — | — |
-| NBU | Исключён | Старый `/exchange-rates/json/` возвращает `404` | — | — |
-| Asakabank / Ipoteka / Davr | Исключён | Блокировка WAF (`500 Web Page Blocked`), OAuth2 для Open Banking | — | — |
-| Anorbank | Исключён | Таймаут / нет открытого JSON API | — | — |
-| TBC Bank | Исключён | `415` / `404` на публичных API-путях | — | — |
-| InfinBank | Исключён | `401 Unauthorized` на API, HTML-сайт | — | — |
-| MKBank / Aloqabank / Agrobank / др. | Исключён | `403` / `404` / только HTML без открытого JSON API | — | — |
+- **Причина**: в R8-минифицированной сборке `preview` удалялся конструктор по умолчанию `androidx.work.impl.WorkDatabase_Impl.<init>()`, вызываемый рефлексией в `WorkManagerInitializer` (`androidx.startup.InitializationProvider`).
+- **Исправление**: в `android/app/proguard-rules.pro` добавлены keep-правила для `androidx.work.impl.WorkDatabase_Impl`, `RoomDatabase`, `ListenableWorker` и `androidx.startup.Initializer`; добавлен регрессионный тест в `tests/rates.test.cjs`.
 
-## Завершено в v1.6.0
+## Завершено в v1.7.0
 
-- **Курсы банков** ([src/utils/banks.ts](../src/utils/banks.ts), [src/screens/BanksScreen.tsx](../src/screens/BanksScreen.tsx)): вкладка «Банки», строгое разделение каналов, выбор валюты, поиск, сортировка, подсветка лучших сопоставимых актуальных курсов покупки/продажи, независимые отказы провайдеров, ограниченный параллелизм (до 2) и офлайн-кэш `uzrates_banks_cache_v1`.
-- **Иконка приложения**: векторные адаптивная (`ic_launcher_foreground.xml`), монохромная (`ic_launcher_monochrome.xml`), фон `#101216` (`ic_launcher_background.xml`), `mipmap-anydpi-v26/ic_launcher*.xml` и 10 legacy PNG (`mipmap-mdpi`..`xxxhdpi`). `AndroidManifest.xml` ссылается на `@mipmap/ic_launcher` и `@mipmap/ic_launcher_round`.
-- **Уточнение истории**: локализованное пояснение на RU, UZ и EN для выборочных периодов (`30D`–`1Y`), что минимум, максимум и среднее рассчитаны по доступным опорным датам ЦБ.
+- **Виджеты Android** ([RateWidgets.kt](../android/app/src/main/java/com/temprn/RateWidgets.kt), `widget_compact.xml`, `widget_extended.xml`, `widget_*_info.xml`):
+  - Компактный `2×2` (1 настраиваемая валюта) и расширенный `4×2` (до 4 валют), независимые экземпляры через `WidgetConfigActivity`, поддержка `reconfigurable`, изменения размера и `onRestored`.
+  - Официальные курсы ЦБ, номинал, изменение, дата действия, темы `System`/`Dark`/`Light` в графитово-мятной палитре, явная пометка устаревшего/офлайн кэша (>24 ч) и открытие деталей нужной валюты по тапу (`MainActivity` + `RatesScreen`).
+- **Оповещения о курсах** ([alerts.ts](../src/utils/alerts.ts), [BackgroundSync.kt](../android/app/src/main/java/com/temprn/BackgroundSync.kt), [SettingsScreen.tsx](../src/screens/SettingsScreen.tsx)):
+  - Правила `above`, `below` и `percentChange` с нормализацией по номиналу (`rate / nominal`), созданием/редактированием/отключением/удалением, защитой от дублей по `lastTriggeredDate`, перевзводом пороговых правил и сдвигом базового курса для `%`-правил.
+  - Блокировка срабатываний на невалидных или устаревших данных (>24 ч с сохранения или >7 дней с даты ЦБ). Запрос `POST_NOTIFICATIONS` выполняется только при создании/включении правила. Уведомления локализованы на RU, UZ (латиница) и EN.
+- **Фоновое обновление WorkManager**:
+  - Подключена единственная необходимая зависимость `androidx.work:work-runtime-ktx:2.10.0`.
+  - Интервалы `30 мин`, `1 ч`, `3 ч` (по умолчанию), `6 ч`, `24 ч` с ограничением `NetworkType.CONNECTED`, уникальной задачей `uzrates_cbu_sync` и автоматической отменой при отсутствии активных виджетов и правил. В настройках явно указано, что фоновое расписание Android приблизительно.
 
 ## Проверки и APK
 
-- `npm.cmd run check`: TypeScript, ESLint и `26/26` тестов Node (включая тесты парсинга, валидации, сравнения, устаревших курсов и кэша банков с имитацией сети) — пройдено.
-- ARM64 Preview APK (версия `1.6.0`, `versionCode 7`, `com.temprn`):
-  - Путь: `android\app\build\outputs\apk\arm64-preview\UzRates-1.6.0-arm64-v8a.apk`
-  - Размер: `18 450 578` байт (`17.60 MiB`)
-  - SHA-256: `1F91C92920046C5435AE87B7B42AD5FE1CD147F5716D11E8320DDFAEC34651BD`
+- `npm.cmd run check`: TypeScript, ESLint и `29/29` тестов Node — пройдено.
+- ARM64 Preview APK (версия `1.7.1`, `versionCode 9`, `com.temprn`):
+  - Путь: `android\app\build\outputs\apk\arm64-preview\UzRates-1.7.1-arm64-v8a.apk`
+  - Размер: `18 636 453` байт (`17.77 MiB`)
+  - SHA-256: `F1D61F385353385FB67B492B951B086787523E77FEDC8E7D68CCC08687D9A2B6`
   - `verify-android.py --arm64-only`: `{'arm64-v8a': 13}` (OK)
   - `zipalign -c -P 16 4`: OK (выравнивание 16 КБ)
   - `apksigner verify --print-certs`: OK (совместимый Preview-сертификат)
-- Проверки на физическом устройстве / ADB не выполнялись.
+- **Проверка на физическом устройстве (`android-test-device`)**:
+  - `adb install -r` поверх v1.7.0 — `Success` (без удаления приложения и без очистки данных).
+  - Холодный запуск `com.temprn/.MainActivity`: `Status: ok`, `TotalTime: 193 ms`, процесс активен (`PID=30363`), буфер `logcat -b crash` пуст (0 фатальных исключений).
 
 ## Следующие шаги
 
-1. Установить `UzRates-1.6.0-arm64-v8a.apk` поверх существующей Preview-установки и проверить новую иконку запуска (включая тематическую монохромную), вкладку «Банки» (каналы, сортировка, поиск, офлайн) и пояснение выборки на графиках истории.
-2. После подтверждения на устройстве зафиксировать коммит v1.6.0.
+1. Проверить виджеты `2×2` и `4×2`, оповещения и фоновое обновление на физическом устройстве.
+2. После подтверждения зафиксировать коммит v1.7.1.

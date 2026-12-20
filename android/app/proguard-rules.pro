@@ -7,4 +7,18 @@
 # For more details, see
 #   http://developer.android.com/guide/developing/tools/proguard.html
 
-# Add any project specific keep options here:
+# Keep Room-generated database implementations (instantiated via reflection by WorkManager).
+-keep class * extends androidx.room.RoomDatabase {
+    <init>();
+}
+-keep class androidx.work.impl.WorkDatabase_Impl {
+    <init>();
+}
+
+# Keep WorkManager workers and App Startup initializers instantiated via reflection.
+-keep class * extends androidx.work.ListenableWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+-keep class * implements androidx.startup.Initializer {
+    <init>();
+}

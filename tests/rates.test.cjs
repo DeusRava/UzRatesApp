@@ -492,3 +492,87 @@ test('bank refresh isolates independent provider failures and persists offline c
   fetch.mock.mockImplementation(async () => { throw Error('offline'); });
   await assert.rejects(refreshBankRates(memStorage, restored, providers));
 });
+
+const {
+  DEFAULT_BG_INTERVAL, evaluateAlerts, isSnapshotStaleForAlerts,
+  readAlerts, readBackgroundInterval, sanitizeAlerts, saveAlerts, saveBackgroundInterval,
+} = require('../src/utils/alerts.ts');
+
+test('alerts normalize by nominal, deduplicate triggers and rearm after crossing back', () => {
+  const now = Date.parse('2026-12-19T12:00:00Z');
+  const day1 = [
+    {code: 'USD', rate: 12100, nominal: 1, name: 'US Dollar', nameRu: 'Доллар США', diff: 100, date: '19.12.2026'},
+    {code: 'IDR', rate: 6.59, nominal: 10, name: 'Rupiah', nameRu: 'Рупия', diff: -0.01, date: '19.12.2026'},
+  ];
+  const rules = [
+    {id: 'r1', code: 'USD', type: 'above', threshold: 12050, enabled: true, armed: true},
+    {id: 'r2', code: 'IDR', type: 'below', threshold: 0.66, enabled: true, armed: true},
+    {id: 'r3', code: 'USD', type: 'above', threshold: 10000, enabled: false, armed: true},
+  ];
+
+  // First evaluation triggers r1 (USD >= 12050) and r2 (1 IDR = 0.659 <= 0.66), skips disabled r3.
+  const pass1 = evaluateAlerts(rules, day1, now, now);
+  assert.deepEqual(pass1.triggers.map(t => t.rule.id), ['r1', 'r2']);
+  assert.equal(pass1.updatedRules[0].armed, false);
+  assert.equal(pass1.updatedRules[0].lastTriggeredDate, '19.12.2026');
+
+  // Repeated evaluation on same CBU date produces zero duplicate triggers.
+  const pass2 = evaluateAlerts(pass1.updatedRules, day1, now, now + 60_000);
+  assert.equal(pass2.triggers.length, 0);
+
+  // Price drops below threshold on next day -> rearms r1 without triggering.
+  const day2Now = Date.parse('2026-12-20T12:00:00Z');
+  const day2 = [{...day1[0], rate: 12000, date: '20.12.2026'}, {...day1[1], rate: 6.70, date: '20.12.2026'}];
+  const pass3 = evaluateAlerts(pass2.updatedRules, day2, day2Now, day2Now);
+  assert.equal(pass3.triggers.length, 0);
+  assert.equal(pass3.updatedRules[0].armed, true);
+  assert.equal(pass3.updatedRules[1].armed, true);
+
+  // Crossing above again on a new CBU date triggers r1 cleanly.
+  const day3Now = Date.parse('2026-12-21T12:00:00Z');
+  const day3 = [{...day1[0], rate: 12060, date: '21.12.2026'}, {...day1[1], rate: 6.70, date: '21.12.2026'}];
+  const pass4 = evaluateAlerts(pass3.updatedRules, day3, day3Now, day3Now);
+  assert.deepEqual(pass4.triggers.map(t => t.rule.id), ['r1']);
+});
+
+test('percentage alerts track baseline, reject stale snapshots and persist settings', async () => {
+  const now = Date.parse('2026-12-19T12:00:00Z');
+  const freshRates = [{code: 'USD', rate: 12240, nominal: 1, name: 'US Dollar', nameRu: 'Доллар США', diff: 240, date: '19.12.2026'}];
+  const pctRule = [{id: 'p1', code: 'USD', type: 'percentChange', threshold: 2, baselineUnitRate: 12000, enabled: true, armed: true}];
+
+  // Stale savedAt (>24h) or stale CBU date (>7d) never triggers alerts.
+  assert.equal(isSnapshotStaleForAlerts(freshRates, now - 25 * 3600 * 1000, now), true);
+  assert.equal(evaluateAlerts(pctRule, freshRates, now - 25 * 3600 * 1000, now).triggers.length, 0);
+  assert.equal(evaluateAlerts(pctRule, [{...freshRates[0], date: '01.12.2026'}], now, now).triggers.length, 0);
+
+  // Fresh +2.0% move triggers and shifts baseline to 12240.
+  const res = evaluateAlerts(pctRule, freshRates, now, now);
+  assert.equal(res.triggers.length, 1);
+  assert.ok(Math.abs(res.triggers[0].percentDelta - 2) < 1e-12);
+  assert.equal(res.updatedRules[0].baselineUnitRate, 12240);
+
+  // Next day small move (+0.5% from new baseline 12240) does not trigger.
+  const day2Now = Date.parse('2026-12-20T12:00:00Z');
+  const res2 = evaluateAlerts(res.updatedRules, [{...freshRates[0], rate: 12300, date: '20.12.2026'}], day2Now, day2Now);
+  assert.equal(res2.triggers.length, 0);
+
+  // Persistence & sanitization.
+  const disk = new Map();
+  const mem = {getItem: async k => disk.get(k) ?? null, setItem: async (k, v) => { disk.set(k, v); }};
+  assert.equal(await readBackgroundInterval(mem), DEFAULT_BG_INTERVAL);
+  await saveBackgroundInterval(mem, 60);
+  assert.equal(await readBackgroundInterval(mem), 60);
+  assert.equal(sanitizeAlerts([{id: 'bad', code: 'UZS', type: 'above', threshold: 1}]).length, 0);
+  await saveAlerts(mem, res.updatedRules);
+  assert.equal((await readAlerts(mem)).length, 1);
+});
+
+test('proguard rules retain WorkManager RoomDatabase_Impl and ListenableWorker constructors', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const rules = fs.readFileSync(path.join(__dirname, '..', 'android', 'app', 'proguard-rules.pro'), 'utf8');
+  assert.match(rules, /WorkDatabase_Impl/);
+  assert.match(rules, /extends androidx\.room\.RoomDatabase/);
+  assert.match(rules, /extends androidx\.work\.ListenableWorker/);
+  assert.match(rules, /implements androidx\.startup\.Initializer/);
+});

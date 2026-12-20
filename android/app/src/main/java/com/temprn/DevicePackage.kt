@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.core.view.WindowCompat
 import com.facebook.react.ReactPackage
+import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.NativeModule
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -56,5 +57,59 @@ class UzRatesDevice(private val context: ReactApplicationContext) :
     } catch (error: Exception) {
       promise.reject("COPY_FAILED", error)
     }
+  }
+
+  @ReactMethod
+  fun syncRatesSnapshot(json: String, promise: Promise) {
+    try {
+      NativeStore.saveSnapshotJson(context, json)
+      val snapshot = NativeStore.readSnapshot(context)
+      AlertEngine.evaluateAndNotify(context, snapshot, System.currentTimeMillis())
+      WidgetRenderer.updateAllWidgets(context)
+      promise.resolve(null)
+    } catch (error: Exception) {
+      promise.reject("SYNC_RATES_FAILED", error)
+    }
+  }
+
+  @ReactMethod
+  fun syncAlerts(json: String, promise: Promise) {
+    try {
+      NativeStore.saveAlertsJson(context, json)
+      BackgroundScheduler.syncSchedule(context)
+      promise.resolve(null)
+    } catch (error: Exception) {
+      promise.reject("SYNC_ALERTS_FAILED", error)
+    }
+  }
+
+  @ReactMethod
+  fun syncSettings(language: String, theme: String, intervalMinutes: Int, promise: Promise) {
+    try {
+      NativeStore.saveSettings(context, language, theme, intervalMinutes)
+      BackgroundScheduler.syncSchedule(context)
+      WidgetRenderer.updateAllWidgets(context)
+      promise.resolve(null)
+    } catch (error: Exception) {
+      promise.reject("SYNC_SETTINGS_FAILED", error)
+    }
+  }
+
+  @ReactMethod
+  fun getNativeStatus(promise: Promise) {
+    try {
+      val map = Arguments.createMap().apply {
+        putInt("widgetCount", BackgroundScheduler.activeWidgetCount(context))
+        putString("alertsJson", NativeStore.readAlertsJson(context))
+      }
+      promise.resolve(map)
+    } catch (error: Exception) {
+      promise.reject("STATUS_FAILED", error)
+    }
+  }
+
+  @ReactMethod
+  fun consumePendingCurrency(promise: Promise) {
+    promise.resolve(MainActivity.consumePendingCurrency())
   }
 }

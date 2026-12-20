@@ -1,9 +1,10 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {
-  AccessibilityInfo, ActivityIndicator, RefreshControl, SectionList, StyleSheet,
+  AccessibilityInfo, ActivityIndicator, AppState, RefreshControl, SectionList, StyleSheet,
   View, findNodeHandle, useWindowDimensions,
 } from 'react-native';
 import type {BottomTabScreenProps} from '@react-navigation/bottom-tabs';
+import {appInfo} from '../nativeInfo';
 import {usePreferences} from '../PreferencesContext';
 import {NoRates, useRates} from '../RatesContext';
 import {useTheme} from '../ThemeContext';
@@ -126,6 +127,19 @@ export default function RatesScreen({navigation}: BottomTabScreenProps<Tabs, 'Ra
   const restoreFocus = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => {
     if (restoreFocus.current) clearTimeout(restoreFocus.current);
+  }, []);
+
+  useEffect(() => {
+    function checkPendingCurrency() {
+      appInfo?.consumePendingCurrency?.().then(pendingCode => {
+        if (pendingCode) setCode(pendingCode);
+      }).catch(() => {});
+    }
+    checkPendingCurrency();
+    const sub = AppState.addEventListener('change', state => {
+      if (state === 'active') checkPendingCurrency();
+    });
+    return () => sub.remove();
   }, []);
 
   const selected = rates.find(rate => rate.code === code);
