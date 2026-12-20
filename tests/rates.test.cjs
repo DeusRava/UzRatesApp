@@ -282,3 +282,103 @@ test('localized names, search, dates, numbers and backward-compatible Uzbek cach
   assert.equal(formatDate('19.12.2026', 'en'), '12/19/2026');
   assert.equal(formatPercent(-0.4, 'en'), '−0.4%');
 });
+
+const {
+  HISTORY_CACHE_KEY, HISTORY_PERIODS, buildSampleDates, computeHistoryStats,
+  loadCurrencyHistory, normalizeHistoryRecord, readHistoryCache, sanitizeHistoryCache,
+} = require('../src/utils/history.ts');
+
+test('history validation normalizes by nominal and rejects invalid records', () => {
+  const idr10 = normalizeHistoryRecord({Ccy: 'IDR', Rate: '6.59', Nominal: '10', Date: '19.12.2026'}, 'IDR');
+  assert.ok(idr10 && Math.abs(idr10.unitRate - 0.659) < 1e-12);
+  assert.equal(idr10.iso, '2026-12-19');
+  const idr100 = normalizeHistoryRecord({Ccy: 'IDR', Rate: '70.00', Nominal: '100', Date: '01.12.2026'}, 'IDR');
+  assert.ok(idr100 && Math.abs(idr100.unitRate - 0.7) < 1e-12);
+
+  for (const bad of [
+    null,
+    {Ccy: 'USD', Rate: '12000', Nominal: '1', Date: '19.12.2026'}, // wrong code
+    {Ccy: 'IDR', Rate: '0', Nominal: '10', Date: '19.12.2026'},
+    {Ccy: 'IDR', Rate: '-5', Nominal: '10', Date: '19.12.2026'},
+    {Ccy: 'IDR', Rate: '6.59', Nominal: '1.5', Date: '19.12.2026'},
+    {Ccy: 'IDR', Rate: '6.59', Nominal: '10', Date: '31.02.2026'},
+    {Ccy: 'UZS', Rate: '1', Nominal: '1', Date: '19.12.2026'},
+  ]) {
+    assert.equal(normalizeHistoryRecord(bad, 'IDR'), null);
+  }
+
+  const stats = computeHistoryStats([idr100, idr10]);
+  assert.equal(stats.min.iso, '2026-12-19');
+  assert.equal(stats.max.iso, '2026-12-01');
+  assert.ok(Math.abs(stats.average - 0.6795) < 1e-12);
+  assert.ok(Math.abs(stats.absChange - (0.659 - 0.7)) < 1e-12);
+  assert.ok(Math.abs(stats.pctChange - ((0.659 - 0.7) / 0.7) * 100) < 1e-10);
+});
+
+test('history sample dates are bounded and skip weekends', () => {
+  for (const period of HISTORY_PERIODS) {
+    const dates = buildSampleDates('2026-12-19', period);
+    assert.ok(dates.length >= 2 && dates.length <= 16);
+    assert.equal(dates[dates.length - 1], '2026-12-19');
+    assert.deepEqual(dates, [...dates].sort());
+  }
+  const week = buildSampleDates('2026-12-18', '7D');
+  assert.ok(week.every(iso => {
+    const day = new Date(`${iso}T00:00:00Z`).getUTCDay();
+    return day !== 0 && day !== 6;
+  }));
+});
+
+test('history cache is bounded, handles corruption and supports offline fallback', async t => {
+  const big = {};
+  for (let i = 0; i < 25; i++) {
+    const code = `C${String.fromCharCode(65 + Math.floor(i / 10))}${String.fromCharCode(65 + (i % 10))}`;
+    big[code] = {
+      updatedAt: 1000 + i,
+      points: [{iso: '2026-12-19', date: '19.12.2026', rate: 100, nominal: 1, unitRate: 100}],
+    };
+  }
+  const sanitized = sanitizeHistoryCache(big);
+  assert.equal(Object.keys(sanitized).length, 20);
+  assert.deepEqual(await readHistoryCache({getItem: async () => '{broken', setItem: async () => {}}), {});
+
+  const disk = new Map();
+  const memStorage = {
+    getItem: async key => disk.get(key) ?? null,
+    setItem: async (key, value) => { disk.set(key, value); },
+  };
+
+  // Mock CBU responses: holiday collapses to earlier published Date, concurrent calls deduplicate.
+  const fetch = t.mock.method(globalThis, 'fetch', async url => {
+    const iso = url.split('/').filter(Boolean).pop();
+    const mappedDate = iso === '2026-12-16' ? '15.12.2026' : iso.split('-').reverse().join('.');
+    const rateVal = iso === '2026-12-14' ? '11900.00' : '11950.00';
+    return Response.json([{Ccy: 'USD', Rate: rateVal, Nominal: '1', Diff: '0', Date: mappedDate}]);
+  });
+
+  const anchor = {code: 'USD', rate: 12000, nominal: 1, name: 'US Dollar', nameRu: 'Доллар США', diff: 50, date: '19.12.2026'};
+  const [r1, r2] = await Promise.all([
+    loadCurrencyHistory(memStorage, anchor, '7D'),
+    loadCurrencyHistory(memStorage, anchor, '7D'),
+  ]);
+  assert.deepEqual(r1, r2);
+  assert.equal(r1.stale, false);
+  assert.equal(r1.points.filter(pt => pt.iso === '2026-12-15').length, 1);
+  assert.ok(disk.has(HISTORY_CACHE_KEY));
+  const callsAfterFirst = fetch.mock.callCount();
+  assert.ok(callsAfterFirst > 0 && callsAfterFirst <= 6);
+
+  // Subsequent load for same covered period uses cache with zero network calls.
+  const cachedRes = await loadCurrencyHistory(memStorage, anchor, '7D');
+  assert.equal(fetch.mock.callCount(), callsAfterFirst);
+  assert.equal(cachedRes.fromCache, true);
+  assert.equal(cachedRes.points.length, r1.points.length);
+
+  // Offline force-refresh falls back to cached points without fabricating data.
+  fetch.mock.mockImplementation(async () => { throw Error('offline'); });
+  t.mock.method(globalThis, 'setTimeout', fn => setImmediate(fn));
+  const offlineRes = await loadCurrencyHistory(memStorage, anchor, '7D', true);
+  assert.equal(offlineRes.stale, true);
+  assert.equal(offlineRes.partialError, true);
+  assert.equal(offlineRes.points.length, r1.points.length);
+});

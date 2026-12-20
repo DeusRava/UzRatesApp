@@ -7,6 +7,7 @@ import type {BottomTabScreenProps} from '@react-navigation/bottom-tabs';
 import {usePreferences} from '../PreferencesContext';
 import {NoRates, useRates} from '../RatesContext';
 import {useTheme} from '../ThemeContext';
+import {HistorySection} from '../components/HistoryChart';
 import type {Tabs} from '../navigation';
 import {Action, Flag, Icon, Label, Notice, PageHeader, Search, Sheet, Status, announce, right, ui} from '../ui';
 import {formatNumber, type Rate} from '../utils/api';
@@ -70,6 +71,7 @@ function Detail({rate, favoriteIndex, favoriteCount, onToggleFavorite, onMoveFav
         <Label tone="accent">{t.rates.convert}</Label>
       </Action>
     </View>
+    <HistorySection rate={rate}/>
   </Sheet>;
 }
 
