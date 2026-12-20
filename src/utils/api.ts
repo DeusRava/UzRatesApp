@@ -108,7 +108,7 @@ export function validate(data: unknown, cached = false): Rate[] {
   return rates;
 }
 
-export type Snapshot = {rates: Rate[]; savedAt: number};
+export type Snapshot = {rates: Rate[]; savedAt: number; retrievedAt?: number};
 type Storage = {
   getItem(key: string): Promise<string | null>;
   setItem(key: string, value: string): Promise<void>;
@@ -174,7 +174,7 @@ async function update(storage: Storage, previous: Rate[]) {
         await bounded(storage.setItem(CACHE_KEY, JSON.stringify(snapshot)), 2000);
         return snapshot;
       } catch {
-        return {rates, savedAt: 0};
+        return {rates, savedAt: 0, retrievedAt: snapshot.savedAt};
       }
     } catch (error) {
       if (attempt || error instanceof PermanentError) throw error;

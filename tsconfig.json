@@ -9,6 +9,7 @@
       "react",
       "react-native"
     ],
-    "noUnusedLocals": true
+    "noUnusedLocals": true,
+    "allowImportingTsExtensions": true
   }
 }

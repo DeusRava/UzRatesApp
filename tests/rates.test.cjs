@@ -75,7 +75,11 @@ test('no retries on malformed JSON, invalid rates or 404', async t => {
 test('503 recovers, disk failure keeps valid network data', async t => {
   const fetch = t.mock.method(globalThis,'fetch',ok);
   fetch.mock.mockImplementationOnce(async () => new Response(null,{status:503}));
-  assert.deepEqual(await refreshRates({setItem:async () => {throw Error('full');}}), {rates,savedAt:0});
+  const before = Date.now();
+  const result = await refreshRates({setItem:async () => {throw Error('full');}});
+  assert.deepEqual(result.rates, rates);
+  assert.equal(result.savedAt, 0);
+  assert.ok(result.retrievedAt >= before && result.retrievedAt <= Date.now());
   assert.equal(fetch.mock.callCount(),2);
 });
 
@@ -123,4 +127,74 @@ test('swapping a decimal amount uses the conversion value without display roundi
   const returned = convert(rates, 'IDR', 'USD', parseAmount(inputNumber(converted)));
   assert.ok(Math.abs(returned - original) < 1e-12);
   assert.equal(convert(rates, 'UZS', 'UZS', 999_999_999_999_999.75), null);
+});
+
+const {THEME_KEY, readTheme, resolveTheme, saveTheme} = require('../src/utils/themePreference.ts');
+const {copyValue, conversionResult, currencyName, describeChange, filterRates, ratesStatus,
+  reliablePercent, swapConversion, QUICK_AMOUNTS} = require('../src/utils/presentation.ts');
+
+test('theme preference persists and system follows Android independently of explicit choices', async () => {
+  const disk = new Map();
+  const storage = {getItem: async key => disk.get(key), setItem: async (key, value) => { disk.set(key, value); }};
+  assert.equal(await readTheme(storage), 'system');
+  assert.equal(resolveTheme('system', 'light'), 'light');
+  assert.equal(resolveTheme('system', 'dark'), 'dark');
+  for (const choice of ['dark', 'light', 'amoled', 'system']) {
+    await saveTheme(storage, choice);
+    assert.equal(await readTheme({getItem: storage.getItem}), choice);
+  }
+  assert.equal(resolveTheme('amoled', 'light'), 'amoled');
+  disk.set(THEME_KEY, 'broken');
+  assert.equal(await readTheme(storage), 'system');
+  assert.equal(await readTheme({getItem: async () => { throw Error('read failed'); }}), 'system');
+  await assert.rejects(saveTheme({setItem: async () => { throw Error('write failed'); }}, 'dark'), /write failed/);
+});
+
+test('search uses whole snapshot, preserves raw aliases and disambiguates IDR', () => {
+  const named = rates.map(rate => ({...rate, nameRu: rate.code === 'IDR' ? 'Рупия' : 'Доллар США'}));
+  assert.equal(currencyName('IDR', 'Рупия'), 'Индонезийская рупия');
+  assert.deepEqual(filterRates(named, '   ', false).map(r => r.code), ['USD']);
+  assert.deepEqual(filterRates(named, ' индонезийская  ', false).map(r => r.code), ['IDR']);
+  assert.deepEqual(filterRates(named, 'рупия', false).map(r => r.code), ['IDR']);
+  assert.deepEqual(filterRates(named, 'xxx', true), []);
+  assert.deepEqual(filterRates(named, '', true), named);
+});
+
+test('financial UI preserves significant digits and explicit change signs', () => {
+  assert.equal(describeChange(-0), 'Без изменения');
+  assert.equal(describeChange(28.72), '+28,72');
+  assert.equal(describeChange(-1e-10), '−0,0000000001');
+  assert.match(formatNumber(999_999_999_999_999), /^999[\s\u00a0]999[\s\u00a0]999[\s\u00a0]999[\s\u00a0]999,00$/);
+  assert.equal(reliablePercent(7837.14, 28.72), 0.4);
+  assert.equal(reliablePercent(12118.67, -49.67), -0.4);
+  assert.equal(reliablePercent(6.59, -0.01), null);
+  assert.equal(reliablePercent(0.06, 0), null);
+  assert.equal(reliablePercent(10, 10), null);
+  assert.equal(reliablePercent(1, Infinity), null);
+});
+
+test('converter interaction helpers preserve nominal, quick input, swap and clipboard payload', () => {
+  const selected = {from: 'IDR', to: 'UZS', amount: '10'};
+  const result = conversionResult(rates, selected);
+  assert.ok(Math.abs(result - 6.59) < 1e-12);
+  assert.equal(copyValue(result, 'UZS'), '6,59 UZS');
+  assert.equal(copyValue(0, 'UZS'), '0,00 UZS');
+  const fullAmount = conversionResult(rates, {...selected, amount: '123456789012345'});
+  assert.equal(copyValue(fullAmount, 'UZS')?.replace(/\s/g, ' '), '81 358 023 959 135,36 UZS');
+  assert.equal(conversionResult(rates, {...selected, amount: '123\n456789012345'}), null);
+  const swapped = swapConversion(rates, selected);
+  assert.deepEqual(swapped, {from: 'UZS', to: 'IDR', amount: '6.59'});
+  assert.ok(Math.abs(conversionResult(rates, swapped) - 10) < 1e-12);
+  assert.equal(conversionResult(rates, {...selected, amount: String(QUICK_AMOUNTS[0])}), 65.9);
+  assert.equal(copyValue(conversionResult(rates, {...selected, amount: '10e3'}), 'UZS'), null);
+  assert.equal(swapConversion(rates, {...selected, amount: ''}).amount, '');
+});
+
+test('loading, empty and offline presentation retain the correct source status', () => {
+  assert.equal(ratesStatus(false, true, false, ''), 'loading');
+  assert.equal(ratesStatus(false, false, false, 'Сбой'), 'error');
+  assert.equal(ratesStatus(true, true, true, ''), 'cached');
+  assert.equal(ratesStatus(true, false, true, 'Сбой'), 'warning');
+  assert.equal(ratesStatus(true, false, false, 'Ошибка записи'), 'warning');
+  assert.equal(ratesStatus(true, false, false, ''), 'ready');
 });

@@ -1,0 +1,71 @@
+{
+  "before_package": {
+    "versionName": "1.3.0",
+    "versionCode": "4",
+    "appId": "10619",
+    "firstInstallTime": "2026-12-20 02:39:47",
+    "lastUpdateTime": "2026-12-20 04:30:29"
+  },
+  "before_apk_sha256": "09b5589ea6bb544e33ce8c501f7d6f920465fbc8f2fb03d1b82a0a4aebe7f450",
+  "initial_wifi": "1",
+  "initial_mobile": "0",
+  "initial_airplane": "0",
+  "initial_font": "0.9",
+  "initial_theme": "Тёмная",
+  "offline_default_network": "Active default network: none",
+  "before_offline_start": "Starting: Intent { cmp=com.temprn/.MainActivity }\r\nStatus: ok\r\nLaunchState: COLD\r\nActivity: com.temprn/.MainActivity\r\nTotalTime: 174\r\nWaitTime: 178\r\nComplete",
+  "before_ui_cache": [
+    "ЦБ Узбекистана · с 19.12.2026",
+    "Доллар США, 1 USD, 12 118,67 сум, снижение на 49,67 сум к предыдущему курсу ЦБ",
+    "1 USD",
+    "Евро, 1 EUR, 12 982,73 сум, снижение на 39,83 сум к предыдущему курсу ЦБ",
+    "1 EUR",
+    "Российский рубль, 1 RUB, 145,74 сум, снижение на 0,19 сум к предыдущему курсу ЦБ",
+    "1 RUB",
+    "Фунт стерлингов, 1 GBP, 15 504,63 сум, снижение на 52,59 сум к предыдущему курсу ЦБ",
+    "1 GBP",
+    "Иена, 1 JPY, 75,03 сум, снижение на 0,11 сум к предыдущему курсу ЦБ",
+    "1 JPY",
+    "Швейцарский франк, 1 CHF, 13 968,04 сум, снижение на 34,65 сум к предыдущему курсу ЦБ",
+    "1 CHF"
+  ],
+  "before_image": "01-cache-before-update.png",
+  "before_timestamps": [
+    "19.12.2026",
+    "20.12.2026, 04:31",
+    "20.12.2026, 04:31"
+  ],
+  "install": "Performing Streamed Install\r\nSuccess",
+  "after_package": {
+    "versionName": "1.3.0",
+    "versionCode": "4",
+    "appId": "10619",
+    "firstInstallTime": "2026-12-20 02:39:47",
+    "lastUpdateTime": "2026-12-20 04:38:11"
+  },
+  "after_offline_start": "Starting: Intent { cmp=com.temprn/.MainActivity }\r\nStatus: ok\r\nLaunchState: COLD\r\nActivity: com.temprn/.MainActivity\r\nTotalTime: 181\r\nWaitTime: 184\r\nComplete",
+  "after_ui_cache": [
+    "ЦБ Узбекистана · с 19.12.2026",
+    "Доллар США, 1 USD, 12 118,67 сум, снижение на 49,67 сум к предыдущему курсу ЦБ",
+    "1 USD",
+    "Евро, 1 EUR, 12 982,73 сум, снижение на 39,83 сум к предыдущему курсу ЦБ",
+    "1 EUR",
+    "Российский рубль, 1 RUB, 145,74 сум, снижение на 0,19 сум к предыдущему курсу ЦБ",
+    "1 RUB",
+    "Фунт стерлингов, 1 GBP, 15 504,63 сум, снижение на 52,59 сум к предыдущему курсу ЦБ",
+    "1 GBP",
+    "Иена, 1 JPY, 75,03 сум, снижение на 0,11 сум к предыдущему курсу ЦБ",
+    "1 JPY",
+    "Швейцарский франк, 1 CHF, 13 968,04 сум, снижение на 34,65 сум к предыдущему курсу ЦБ",
+    "1 CHF"
+  ],
+  "after_image": "02-rates-offline-after-update.png",
+  "after_timestamps": [
+    "19.12.2026",
+    "20.12.2026, 04:31",
+    "20.12.2026, 04:31"
+  ],
+  "outcome": "PASS",
+  "restored_wifi": "1",
+  "restored_default_network": "Active default network: none"
+}

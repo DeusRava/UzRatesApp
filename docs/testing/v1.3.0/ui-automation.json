@@ -1,0 +1,48 @@
+{
+  "started_device_time": "12-20 04:39:25.000",
+  "checks": {
+    "rates-and-network-recovery": {
+      "status": "PASS",
+      "date": "ЦБ Узбекистана · с 19.12.2026",
+      "screenshot": "03-rates-dark.png"
+    },
+    "search-keyboard-empty": {
+      "status": "PASS",
+      "idr_nominal": 10,
+      "idr_quote_uzs": "6.59",
+      "screenshot": "04-rates-search-idr.png"
+    },
+    "details-back-and-convert-10-idr": {
+      "status": "PASS",
+      "details": "05-currency-details-idr.png",
+      "converter": "06-converter-idr-uzs.png",
+      "10 IDR in UZS": "6.59"
+    },
+    "swap-and-quick-amount": {
+      "status": "PASS",
+      "swapped_idr": "10",
+      "quick_amount_idr": "100",
+      "quick_result_uzs": "65.90",
+      "screenshot": "07-converter-quick-amount.png"
+    },
+    "copy-real-clipboard": {
+      "status": "PASS",
+      "pasted_test_value": "65,90 UZS"
+    },
+    "currency-picker-keyboard-navigation": {
+      "status": "PASS",
+      "selection": "USD",
+      "screenshot": "08-converter-currency-picker.png"
+    },
+    "themes-settings-and-persistence": {
+      "status": "PASS",
+      "settings": "09-settings-dark.png",
+      "Светлая": "10-rates-light.png",
+      "AMOLED": "11-rates-amoled.png",
+      "Системная": "12-rates-system.png",
+      "restored_theme": "Тёмная",
+      "persistence_after_force_stop": "AMOLED"
+    }
+  },
+  "cold_theme_launch": "Starting: Intent { cmp=com.temprn/.MainActivity }\r\nStatus: ok\r\nLaunchState: COLD\r\nActivity: com.temprn/.MainActivity\r\nTotalTime: 169\r\nWaitTime: 172\r\nComplete"
+}

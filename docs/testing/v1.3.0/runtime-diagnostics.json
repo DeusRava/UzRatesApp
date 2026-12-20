@@ -1,0 +1,73 @@
+{
+  "since_device_local_time": "12-20 04:38:11.000",
+  "crash_events": 0,
+  "anr_events": 0,
+  "recent_unexpected_exit_entries": 0,
+  "app_pid_warning_tags": {
+    "E/Zygote": 2,
+    "W/libc": 4,
+    "E/ForceDarkHelperStubImpl": 1,
+    "W/SoLoader": 4,
+    "W/unknown:BridgelessReact": 13,
+    "W/RenderThread": 2,
+    "E/MI-PreRender": 1,
+    "E/com.temprn": 2,
+    "W/unknown:ViewManagerPropertyUpdater": 28,
+    "W/libbinder.BpBinder": 2,
+    "E/LB": 3
+  },
+  "app_error_entries": 9,
+  "ui_automator_app_nodes": 145,
+  "foreground_rates_visible": true,
+  "reviewed_app_processes": 7,
+  "all_app_pid_error_tags": {
+    "E/Zygote": 14,
+    "E/ForceDarkHelperStubImpl": 7,
+    "E/MI-PreRender": 7,
+    "E/com.temprn": 15,
+    "E/unknown:b91": 6,
+    "E/unknown:IntBufferBatchMountItem": 5,
+    "E/ReactNativeJNI": 3,
+    "E/LB": 21,
+    "E/SplineOverScroller": 6
+  },
+  "error_examples": {
+    "E/Zygote": [
+      "process_name_ptr:8790 com.temprn",
+      "SetMemoryProtected process_name_ptr:8790 com.temprn",
+      "process_name_ptr:12358 com.temprn"
+    ],
+    "E/ForceDarkHelperStubImpl": [
+      "select = com.temprn  check = false"
+    ],
+    "E/MI-PreRender": [
+      "init cloud whiteList failed"
+    ],
+    "E/com.temprn": [
+      "[perfctl] 8790 8790 FPSGO ver:7",
+      "[perfctl] 1 1 1 0",
+      "[perfctl] 12358 12358 FPSGO ver:7"
+    ],
+    "E/LB": [
+      "fail to open file: No such file or directory",
+      "fail to open node: No such file or directory"
+    ]
+  },
+  "react_js_or_android_runtime_errors": 0,
+  "renderer_error_lines": [
+    "12-20 04:38:12.773 E/unknown:b91( 8790): Stopping surface [1]",
+    "12-20 04:38:12.779 E/unknown:IntBufferBatchMountItem( 8790): Skipping batch of MountItems; was stopped [1].",
+    "12-20 04:38:12.781 E/ReactNativeJNI( 8790): FabricUIManagerBinding::reportMount: Surface with id 1 is not found",
+    "12-20 04:38:12.781 E/unknown:b91( 8790): Surface [1] was stopped on SurfaceMountingManager.",
+    "12-20 04:44:43.858 E/unknown:b91(13181): Stopping surface [1]",
+    "12-20 04:44:43.871 E/unknown:IntBufferBatchMountItem(13181): Skipping batch of MountItems; was stopped [1].",
+    "12-20 04:44:43.871 E/unknown:IntBufferBatchMountItem(13181): Skipping batch of MountItems; was stopped [1].",
+    "12-20 04:44:43.871 E/unknown:IntBufferBatchMountItem(13181): Skipping batch of MountItems; was stopped [1].",
+    "12-20 04:44:43.880 E/ReactNativeJNI(13181): FabricUIManagerBinding::reportMount: Surface with id 1 is not found",
+    "12-20 04:44:43.882 E/unknown:b91(13181): Surface [1] was stopped on SurfaceMountingManager.",
+    "12-20 04:45:06.731 E/unknown:b91(13831): Stopping surface [1]",
+    "12-20 04:45:06.775 E/unknown:IntBufferBatchMountItem(13831): Skipping batch of MountItems; was stopped [1].",
+    "12-20 04:45:06.795 E/ReactNativeJNI(13831): FabricUIManagerBinding::reportMount: Surface with id 1 is not found",
+    "12-20 04:45:06.797 E/unknown:b91(13831): Surface [1] was stopped on SurfaceMountingManager."
+  ]
+}
