@@ -1016,3 +1016,37 @@ test('P1-7: concurrent history cache writes preserve all currencies and prune ev
   assert.equal(pruned['7D'], '2026-12-19');
   assert.equal(pruned['1Y'], undefined);
 });
+
+test('P2: localization parity, Uzbek alert state labels, accessibility and widget edge-to-edge invariants', () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  function collectKeys(obj, prefix = '') {
+    return Object.entries(obj).flatMap(([k, v]) =>
+      v && typeof v === 'object' ? collectKeys(v, `${prefix}${k}.`) : [`${prefix}${k}:${typeof v}`],
+    ).sort();
+  }
+  const ruKeys = collectKeys(STRINGS.ru);
+  assert.deepEqual(collectKeys(STRINGS.uz), ruKeys);
+  assert.deepEqual(collectKeys(STRINGS.en), ruKeys);
+  // Uzbek alert toggle state labels are states ('Yoqilgan'/'O'chirilgan'), not action verbs colliding with deleteRule.
+  assert.equal(STRINGS.uz.alerts.enable, 'Yoqilgan');
+  assert.equal(STRINGS.uz.alerts.disable, "O'chirilgan");
+  assert.notEqual(STRINGS.uz.alerts.disable, STRINGS.uz.alerts.deleteRule);
+
+  // SettingsScreen has no 18-currency cap and exposes switch role on alert toggles.
+  const settingsSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'screens', 'SettingsScreen.tsx'), 'utf8');
+  assert.doesNotMatch(settingsSrc, /\.slice\(0,\s*18\)/);
+  assert.match(settingsSrc, /accessibilityRole="switch"/);
+
+  // ExchangeCalculatorSheet labels all inputs and adapts to large fontScale.
+  const calcSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'components', 'ExchangeCalculatorSheet.tsx'), 'utf8');
+  assert.match(calcSrc, /accessibilityLabel=\{amountLabel\}/);
+  assert.match(calcSrc, /accessibilityLabel=\{t\.calculator\.fixedFeeLabel\}/);
+  assert.match(calcSrc, /accessibilityLabel=\{t\.calculator\.percentFeeLabel\}/);
+  assert.match(calcSrc, /fontScale > 1\.25/);
+
+  // WidgetConfigActivity applies systemBars + displayCutout insets for targetSdk 36.
+  const widgetSrc = fs.readFileSync(path.join(__dirname, '..', 'android', 'app', 'src', 'main', 'java', 'com', 'temprn', 'RateWidgets.kt'), 'utf8');
+  assert.match(widgetSrc, /WindowInsetsCompat\.Type\.systemBars\(\)/);
+  assert.match(widgetSrc, /WindowInsetsCompat\.Type\.displayCutout\(\)/);
+});

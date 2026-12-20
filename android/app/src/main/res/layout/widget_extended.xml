@@ -77,8 +77,10 @@
 
         <TextView
             android:id="@+id/row0_diff"
-            android:layout_width="64dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:minWidth="48dp"
+            android:ellipsize="end"
             android:gravity="end"
             android:maxLines="1"
             android:text="—"
@@ -118,8 +120,10 @@
 
         <TextView
             android:id="@+id/row1_diff"
-            android:layout_width="64dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:minWidth="48dp"
+            android:ellipsize="end"
             android:gravity="end"
             android:maxLines="1"
             android:text="—"
@@ -159,8 +163,10 @@
 
         <TextView
             android:id="@+id/row2_diff"
-            android:layout_width="64dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:minWidth="48dp"
+            android:ellipsize="end"
             android:gravity="end"
             android:maxLines="1"
             android:text="—"
@@ -200,8 +206,10 @@
 
         <TextView
             android:id="@+id/row3_diff"
-            android:layout_width="64dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:minWidth="48dp"
+            android:ellipsize="end"
             android:gravity="end"
             android:maxLines="1"
             android:text="—"

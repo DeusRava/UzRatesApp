@@ -19,12 +19,21 @@ import android.widget.RadioGroup
 import android.widget.RemoteViews
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.abs
 
 object WidgetRenderer {
   private const val STALE_MS = 24L * 60 * 60 * 1000
+
+  internal fun cbuLabel(lang: String): String = when (lang) {
+    "ru" -> "ЦБ"
+    "uz" -> "MB"
+    else -> "CBU"
+  }
 
   private fun isDark(context: Context, themePref: String): Boolean {
     return when (themePref) {
@@ -72,9 +81,13 @@ object WidgetRenderer {
     )
   }
 
-  fun updateCompact(context: Context, manager: AppWidgetManager, widgetId: Int) {
-    val snapshot = NativeStore.readSnapshot(context)
-    val lang = NativeStore.readLanguage(context)
+  fun updateCompact(
+    context: Context,
+    manager: AppWidgetManager,
+    widgetId: Int,
+    snapshot: NativeSnapshot = NativeStore.readSnapshot(context),
+    lang: String = NativeStore.readLanguage(context),
+  ) {
     val codes = NativeStore.readWidgetCodes(context, widgetId, listOf("USD"))
     val code = codes.firstOrNull() ?: "USD"
     val dark = isDark(context, NativeStore.readWidgetTheme(context, widgetId))
@@ -106,7 +119,7 @@ object WidgetRenderer {
       views.setTextViewText(R.id.widget_rate, formatRate(rate.rate, lang))
       views.setTextViewText(R.id.widget_diff, "${formatChange(rate.diff, lang)} UZS")
       views.setTextColor(R.id.widget_diff, if (rate.diff > 0) up else if (rate.diff < 0) down else textSecondary)
-      views.setTextViewText(R.id.widget_date, "CBU · ${rate.date}")
+      views.setTextViewText(R.id.widget_date, "${cbuLabel(lang)} · ${rate.date}")
       views.setViewVisibility(R.id.widget_stale, if (stale) View.VISIBLE else View.GONE)
       views.setTextViewText(R.id.widget_stale, staleLabel)
     } else {
@@ -128,9 +141,13 @@ object WidgetRenderer {
     manager.updateAppWidget(widgetId, views)
   }
 
-  fun updateExtended(context: Context, manager: AppWidgetManager, widgetId: Int) {
-    val snapshot = NativeStore.readSnapshot(context)
-    val lang = NativeStore.readLanguage(context)
+  fun updateExtended(
+    context: Context,
+    manager: AppWidgetManager,
+    widgetId: Int,
+    snapshot: NativeSnapshot = NativeStore.readSnapshot(context),
+    lang: String = NativeStore.readLanguage(context),
+  ) {
     val codes = NativeStore.readWidgetCodes(context, widgetId, listOf("USD", "EUR", "RUB", "GBP")).take(4)
     val dark = isDark(context, NativeStore.readWidgetTheme(context, widgetId))
     val views = RemoteViews(context.packageName, R.layout.widget_extended)
@@ -154,7 +171,7 @@ object WidgetRenderer {
       else -> "Stale"
     }
     val dateStr = snapshot.rates.firstOrNull()?.date ?: "—"
-    views.setTextViewText(R.id.widget_ext_title, "UzRates · CBU")
+    views.setTextViewText(R.id.widget_ext_title, "UzRates · ${cbuLabel(lang)}")
     views.setTextViewText(R.id.widget_ext_date, dateStr)
     views.setViewVisibility(R.id.widget_ext_stale, if (stale) View.VISIBLE else View.GONE)
     views.setTextViewText(R.id.widget_ext_stale, staleLabel)
@@ -197,11 +214,16 @@ object WidgetRenderer {
 
   fun updateAllWidgets(context: Context) {
     val manager = AppWidgetManager.getInstance(context)
-    for (id in manager.getAppWidgetIds(ComponentName(context, CompactRateWidgetProvider::class.java))) {
-      updateCompact(context, manager, id)
+    val compactIds = manager.getAppWidgetIds(ComponentName(context, CompactRateWidgetProvider::class.java))
+    val extendedIds = manager.getAppWidgetIds(ComponentName(context, ExtendedRatesWidgetProvider::class.java))
+    if (compactIds.isEmpty() && extendedIds.isEmpty()) return
+    val snapshot = NativeStore.readSnapshot(context)
+    val lang = NativeStore.readLanguage(context)
+    for (id in compactIds) {
+      updateCompact(context, manager, id, snapshot, lang)
     }
-    for (id in manager.getAppWidgetIds(ComponentName(context, ExtendedRatesWidgetProvider::class.java))) {
-      updateExtended(context, manager, id)
+    for (id in extendedIds) {
+      updateExtended(context, manager, id, snapshot, lang)
     }
   }
 }
@@ -296,11 +318,29 @@ class WidgetConfigActivity : Activity() {
     val initialSelected = NativeStore.readWidgetCodes(this, appWidgetId, defaultCodes).take(maxSelect).toMutableList()
     val initialTheme = NativeStore.readWidgetTheme(this, appWidgetId)
 
+    val isDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    val bgColor = Color.parseColor(if (isDark) "#101413" else "#F4F7F5")
+    val textPrimary = Color.parseColor(if (isDark) "#F0F4F2" else "#18241F")
+    val textSecondary = Color.parseColor(if (isDark) "#B8C5BF" else "#364840")
+    val accentBg = Color.parseColor(if (isDark) "#76D7BA" else "#136652")
+    val accentText = Color.parseColor(if (isDark) "#10241D" else "#FFFFFF")
+
+    WindowCompat.setDecorFitsSystemWindows(window, false)
+    val insetsController = WindowCompat.getInsetsController(window, window.decorView)
+    insetsController.isAppearanceLightStatusBars = !isDark
+    insetsController.isAppearanceLightNavigationBars = !isDark
+
     val pad = (16 * resources.displayMetrics.density).toInt()
+    val minTouchHeight = (48 * resources.displayMetrics.density).toInt()
     val root = LinearLayout(this).apply {
       orientation = LinearLayout.VERTICAL
       setPadding(pad, pad, pad, pad)
-      setBackgroundColor(Color.parseColor("#181B1A"))
+      setBackgroundColor(bgColor)
+    }
+    ViewCompat.setOnApplyWindowInsetsListener(root) { v, windowInsets ->
+      val bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+      v.setPadding(pad + bars.left, pad + bars.top, pad + bars.right, pad + bars.bottom)
+      windowInsets
     }
 
     val titleText = when (lang) {
@@ -311,7 +351,7 @@ class WidgetConfigActivity : Activity() {
     root.addView(TextView(this).apply {
       text = titleText
       textSize = 20f
-      setTextColor(Color.parseColor("#F0F4F2"))
+      setTextColor(textPrimary)
       setPadding(0, 0, 0, pad / 2)
     })
 
@@ -326,7 +366,8 @@ class WidgetConfigActivity : Activity() {
       val rb = RadioButton(this).apply {
         id = View.generateViewId()
         text = label
-        setTextColor(Color.parseColor("#B8C5BF"))
+        setTextColor(textSecondary)
+        minHeight = minTouchHeight
         isChecked = key == initialTheme
       }
       themeButtons[rb.id] = key
@@ -340,7 +381,8 @@ class WidgetConfigActivity : Activity() {
       val cb = CheckBox(this).apply {
         text = code
         textSize = 16f
-        setTextColor(Color.parseColor("#F0F4F2"))
+        setTextColor(textPrimary)
+        minHeight = minTouchHeight
         isChecked = code in initialSelected
       }
       cb.setOnCheckedChangeListener { _, isChecked ->
@@ -367,8 +409,9 @@ class WidgetConfigActivity : Activity() {
 
     val saveBtn = Button(this).apply {
       text = when (lang) { "ru" -> "Сохранить"; "uz" -> "Saqlash"; else -> "Save" }
-      setBackgroundColor(Color.parseColor("#76D7BA"))
-      setTextColor(Color.parseColor("#10241D"))
+      minHeight = minTouchHeight
+      setBackgroundColor(accentBg)
+      setTextColor(accentText)
       setOnClickListener {
         val chosen = checkBoxes.filter { it.second.isChecked }.map { it.first }.take(maxSelect)
         val finalCodes = if (chosen.isNotEmpty()) chosen else defaultCodes

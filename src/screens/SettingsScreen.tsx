@@ -1,5 +1,5 @@
-import React, {useState} from 'react';
-import {Linking, ScrollView, StyleSheet, TextInput, View} from 'react-native';
+import React, {useMemo, useState} from 'react';
+import {Linking, ScrollView, StyleSheet, TextInput, View, useWindowDimensions} from 'react-native';
 import {usePreferences} from '../PreferencesContext';
 import {useRates} from '../RatesContext';
 import {useTheme} from '../ThemeContext';
@@ -30,16 +30,36 @@ function AlertEditorSheet({initial, onSave, onDelete, onClose}: {
   const {rates} = useRates();
   const {colors} = useTheme();
   const {language, t} = usePreferences();
-  const codes = rates.length
-    ? [...MAIN_CURRENCIES.filter(c => rates.some(r => r.code === c)), ...rates.map(r => r.code).filter(c => !MAIN_CURRENCIES.includes(c))]
-    : MAIN_CURRENCIES;
+  const {width, fontScale} = useWindowDimensions();
+  const stacked = width < 360 || fontScale > 1.25;
   const [code, setCode] = useState(initial?.code ?? 'USD');
+  const [currencySearch, setCurrencySearch] = useState('');
   const [type, setType] = useState<AlertType>(initial?.type ?? 'above');
   const [thresholdText, setThresholdText] = useState(initial ? String(initial.threshold) : '');
   const [error, setError] = useState(false);
 
+  const visibleCodes = useMemo(() => {
+    const allCodes = rates.length
+      ? [...MAIN_CURRENCIES.filter(c => rates.some(r => r.code === c)), ...rates.map(r => r.code).filter(c => !MAIN_CURRENCIES.includes(c))]
+      : [...MAIN_CURRENCIES];
+    const query = currencySearch.trim().toLowerCase();
+    const filtered = !query ? allCodes : allCodes.filter(c => {
+      if (c.toLowerCase().includes(query)) return true;
+      const r = rates.find(item => item.code === c);
+      if (!r) return false;
+      return r.name.toLowerCase().includes(query) ||
+        r.nameRu.toLowerCase().includes(query) ||
+        (r.nameUz?.toLowerCase().includes(query) ?? false);
+    });
+    if (!query && filtered.includes(code) && filtered[0] !== code) {
+      return [code, ...filtered.filter(c => c !== code)];
+    }
+    return filtered;
+  }, [rates, currencySearch, code]);
+
   const selectedRate = rates.find(r => r.code === code);
   const currentUnit = selectedRate ? unitRate(selectedRate) : null;
+  const thresholdLabel = type === 'percentChange' ? t.alerts.percentLabel : t.alerts.thresholdLabel;
 
   function submit() {
     const parsed = parseAmount(thresholdText);
@@ -62,8 +82,21 @@ function AlertEditorSheet({initial, onSave, onDelete, onClose}: {
 
   return <Sheet title={initial ? t.alerts.editRule : t.alerts.addRule} onClose={onClose}>
     <Label role="meta" tone="secondary">{t.alerts.currencyLabel}</Label>
-    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
-      {codes.slice(0, 18).map(c => {
+    <TextInput
+      accessibilityLabel={t.common.searchPlaceholder}
+      style={[TYPOGRAPHY.body, styles.input, {
+        color: colors.text, backgroundColor: colors.canvas, borderColor: colors.outline,
+      }]}
+      value={currencySearch}
+      onChangeText={setCurrencySearch}
+      placeholder={t.common.searchPlaceholder}
+      placeholderTextColor={colors.muted}
+      selectionColor={colors.accent}
+      autoCorrect={false}
+      returnKeyType="search"
+    />
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.chips}>
+      {visibleCodes.map(c => {
         const selected = c === code;
         return <Action key={c} accessibilityRole="tab" accessibilityState={{selected}}
           style={[styles.chip, {backgroundColor: selected ? colors.strong : colors.canvas}]}
@@ -92,10 +125,9 @@ function AlertEditorSheet({initial, onSave, onDelete, onClose}: {
       })}
     </View>
 
-    <Label role="meta" tone="secondary">
-      {type === 'percentChange' ? t.alerts.percentLabel : t.alerts.thresholdLabel}
-    </Label>
+    <Label role="meta" tone="secondary">{thresholdLabel}</Label>
     <TextInput
+      accessibilityLabel={thresholdLabel}
       style={[TYPOGRAPHY.nominal, styles.input, {
         color: colors.text, backgroundColor: colors.canvas, borderColor: error ? colors.down : colors.outline,
       }]}
@@ -109,8 +141,8 @@ function AlertEditorSheet({initial, onSave, onDelete, onClose}: {
     {error && <Label role="caption" tone="down">{t.alerts.invalidThreshold}</Label>}
     <Label role="caption" tone="muted">{t.alerts.baselineHint}</Label>
 
-    <View style={ui.row}>
-      <Action onPress={submit} style={[ui.grow, {backgroundColor: colors.strong}]}>
+    <View style={stacked ? styles.buttonStack : ui.row}>
+      <Action onPress={submit} style={stacked ? {backgroundColor: colors.strong} : [ui.grow, {backgroundColor: colors.strong}]}>
         <Label tone="accent">{t.alerts.save}</Label>
       </Action>
       {onDelete && <Action onPress={() => { onDelete(); onClose(); }} style={{backgroundColor: colors.canvas}}>
@@ -178,8 +210,11 @@ export default function SettingsScreen() {
         ) : alerts.map((rule, index) => <React.Fragment key={rule.id}>
           {index !== 0 && divider}
           <View style={styles.alertRow}>
-            <Action style={[ui.grow, styles.alertMain]} onPress={() => setEditor({open: true, rule})}>
-              <View style={ui.row}>
+            <Action
+              accessibilityLabel={`${t.alerts.editRule}: ${rule.code} ${t.alerts.ruleSummary(rule.type, formatNumber(rule.threshold, language))}`}
+              style={[ui.grow, styles.alertMain]}
+              onPress={() => setEditor({open: true, rule})}>
+              <View style={styles.alertSummaryRow}>
                 <Flag code={rule.code}/>
                 <Label role="nominal">{rule.code}</Label>
                 <Label role="meta" tone={rule.enabled ? 'accent' : 'muted'}>
@@ -190,7 +225,11 @@ export default function SettingsScreen() {
                 {t.alerts.lastTriggered(formatDate(rule.lastTriggeredDate, language))}
               </Label>}
             </Action>
-            <Action onPress={() => toggleAlertEnabled(rule.id)}>
+            <Action
+              accessibilityRole="switch"
+              accessibilityState={{checked: rule.enabled}}
+              accessibilityLabel={`${rule.code} ${t.alerts.ruleSummary(rule.type, formatNumber(rule.threshold, language))}`}
+              onPress={() => toggleAlertEnabled(rule.id)}>
               <Label role="caption" tone={rule.enabled ? 'accent' : 'secondary'}>
                 {rule.enabled ? t.alerts.enable : t.alerts.disable}
               </Label>
@@ -269,8 +308,10 @@ export default function SettingsScreen() {
 const styles = StyleSheet.create({
   content: {gap: 8, paddingBottom: 24},
   action: {flexDirection: 'row', justifyContent: 'flex-start', gap: 8, paddingHorizontal: 12, paddingVertical: 8},
-  alertRow: {flexDirection: 'row', alignItems: 'center', paddingHorizontal: 4},
+  alertRow: {flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', paddingHorizontal: 4},
   alertMain: {alignItems: 'flex-start', paddingHorizontal: 8, paddingVertical: 6},
+  alertSummaryRow: {flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8},
+  buttonStack: {gap: SPACING.small},
   divider: {marginHorizontal: 12},
   heading: {marginTop: 12},
   value: {maxWidth: '47%'},

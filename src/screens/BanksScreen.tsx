@@ -230,7 +230,10 @@ export default function BanksScreen() {
             </Label>
           </View>
         </View>
-        <Action style={[styles.calcButton, {backgroundColor: colors.canvas}]} onPress={() => setCalcQuote(item)}>
+        <Action
+          accessibilityLabel={`${t.banks.openCalculator} · ${item.bankName} ${item.currency}`}
+          style={[styles.calcButton, {backgroundColor: colors.canvas}]}
+          onPress={() => setCalcQuote(item)}>
           <Label role="meta" tone="accent">{t.banks.openCalculator}</Label>
         </Action>
       </View>;

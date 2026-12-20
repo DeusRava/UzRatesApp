@@ -489,8 +489,8 @@ export const STRINGS = {
       invalidThreshold: 'Musbat son kiriting',
       save: 'Saqlash',
       deleteRule: "O'chirish",
-      enable: 'Yoqish',
-      disable: "O'chirish",
+      enable: 'Yoqilgan',
+      disable: "O'chirilgan",
       ruleSummary: (type: 'above' | 'below' | 'percentChange', thresholdText: string) =>
         type === 'above' ? `≥ ${thresholdText} UZS`
           : type === 'below' ? `≤ ${thresholdText} UZS`

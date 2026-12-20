@@ -222,4 +222,11 @@ class NativeSyncAndAlertParityTest {
     assertEquals("EUR", MainActivity.consumePendingCurrency())
     assertEquals(null, MainActivity.consumePendingCurrency())
   }
+
+  @Test
+  fun widgetCbuLabelIsLocalizedAcrossRuUzEn() {
+    assertEquals("ЦБ", WidgetRenderer.cbuLabel("ru"))
+    assertEquals("MB", WidgetRenderer.cbuLabel("uz"))
+    assertEquals("CBU", WidgetRenderer.cbuLabel("en"))
+  }
 }

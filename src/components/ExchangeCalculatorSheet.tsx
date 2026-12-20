@@ -1,5 +1,5 @@
 import React, {useMemo, useState} from 'react';
-import {StyleSheet, TextInput, View} from 'react-native';
+import {StyleSheet, TextInput, View, useWindowDimensions} from 'react-native';
 import {usePreferences} from '../PreferencesContext';
 import {useTheme} from '../ThemeContext';
 import {Action, Label, Notice, Sheet, right, ui} from '../ui';
@@ -12,7 +12,18 @@ import {
 import {formatPercent} from '../utils/i18n';
 import {RADIUS, SPACING, TYPOGRAPHY} from '../utils/theme';
 
-function Row({label, value, tone = 'text'}: {label: string; value: string; tone?: 'text' | 'secondary' | 'accent' | 'up' | 'down' | 'muted'}) {
+function Row({label, value, tone = 'text', stacked = false}: {
+  label: string;
+  value: string;
+  tone?: 'text' | 'secondary' | 'accent' | 'up' | 'down' | 'muted';
+  stacked?: boolean;
+}) {
+  if (stacked) {
+    return <View style={styles.rowStack}>
+      <Label role="meta" tone="secondary">{label}</Label>
+      <Label role="nominal" tone={tone}>{value}</Label>
+    </View>;
+  }
   return <View style={ui.line}>
     <Label role="meta" tone="secondary" style={ui.grow}>{label}</Label>
     <Label role="nominal" tone={tone} style={[right, styles.rowValue]}>{value}</Label>
@@ -28,6 +39,8 @@ export function ExchangeCalculatorSheet({quote, comparableQuotes, cbuRate, nowMs
 }) {
   const {colors} = useTheme();
   const {language, t} = usePreferences();
+  const {width, fontScale} = useWindowDimensions();
+  const stacked = width < 360 || fontScale > 1.25;
 
   const initialDir: ExchangeDirection = quote.sell !== null ? 'buyForeign' : 'sellForeign';
   const [direction, setDirection] = useState<ExchangeDirection>(initialDir);
@@ -110,6 +123,7 @@ export function ExchangeCalculatorSheet({quote, comparableQuotes, cbuRate, nowMs
 
     <Label role="meta" tone="secondary">{amountLabel}</Label>
     <TextInput
+      accessibilityLabel={amountLabel}
       style={[TYPOGRAPHY.quote, styles.input, {color: colors.text, backgroundColor: colors.canvas, borderColor: colors.outline}]}
       value={amountText}
       onChangeText={setAmountText}
@@ -120,10 +134,11 @@ export function ExchangeCalculatorSheet({quote, comparableQuotes, cbuRate, nowMs
     />
 
     <Label role="meta" tone="secondary">{t.calculator.manualFeesTitle}</Label>
-    <View style={styles.feeRow}>
-      <View style={ui.grow}>
+    <View style={stacked ? styles.feeStack : styles.feeRow}>
+      <View style={stacked ? undefined : ui.grow}>
         <Label role="caption" tone="muted">{t.calculator.fixedFeeLabel}</Label>
         <TextInput
+          accessibilityLabel={t.calculator.fixedFeeLabel}
           style={[TYPOGRAPHY.nominal, styles.input, {color: colors.text, backgroundColor: colors.canvas, borderColor: colors.outline}]}
           value={fixedFeeText}
           onChangeText={setFixedFeeText}
@@ -133,9 +148,10 @@ export function ExchangeCalculatorSheet({quote, comparableQuotes, cbuRate, nowMs
           selectionColor={colors.accent}
         />
       </View>
-      <View style={ui.grow}>
+      <View style={stacked ? undefined : ui.grow}>
         <Label role="caption" tone="muted">{t.calculator.percentFeeLabel}</Label>
         <TextInput
+          accessibilityLabel={t.calculator.percentFeeLabel}
           style={[TYPOGRAPHY.nominal, styles.input, {color: colors.text, backgroundColor: colors.canvas, borderColor: colors.outline}]}
           value={percentFeeText}
           onChangeText={setPercentFeeText}
@@ -152,21 +168,21 @@ export function ExchangeCalculatorSheet({quote, comparableQuotes, cbuRate, nowMs
       <Notice>{t.calculator.errors[outcome.error]}</Notice>
     ) : (
       <View style={[styles.resultBox, {backgroundColor: colors.canvas}]}>
-        <Row label={t.calculator.bankRateLabel} value={`${formatNumber(outcome.bankRate, language)} UZS`}/>
-        <Row label={t.calculator.foreignResultLabel(quote.currency)}
+        <Row stacked={stacked} label={t.calculator.bankRateLabel} value={`${formatNumber(outcome.bankRate, language)} UZS`}/>
+        <Row stacked={stacked} label={t.calculator.foreignResultLabel(quote.currency)}
           value={`${formatNumber(outcome.foreignAmount, language)} ${quote.currency}`} tone="accent"/>
-        <Row label={t.calculator.grossLabel} value={`${formatNumber(outcome.grossUzs, language)} UZS`}/>
-        <Row label={t.calculator.feesLabel} value={`${formatNumber(outcome.totalFeeUzs, language)} UZS`} tone="secondary"/>
+        <Row stacked={stacked} label={t.calculator.grossLabel} value={`${formatNumber(outcome.grossUzs, language)} UZS`}/>
+        <Row stacked={stacked} label={t.calculator.feesLabel} value={`${formatNumber(outcome.totalFeeUzs, language)} UZS`} tone="secondary"/>
         <View style={[ui.hairline, {backgroundColor: colors.divider}]}/>
-        <Row label={direction === 'buyForeign' ? t.calculator.netPayLabel : t.calculator.netReceiveLabel}
+        <Row stacked={stacked} label={direction === 'buyForeign' ? t.calculator.netPayLabel : t.calculator.netReceiveLabel}
           value={`${formatNumber(outcome.netUzs, language)} UZS`} tone="accent"/>
-        <Row label={t.calculator.effectiveRateLabel} value={`${formatNumber(outcome.effectiveRate, language)} UZS`}/>
+        <Row stacked={stacked} label={t.calculator.effectiveRateLabel} value={`${formatNumber(outcome.effectiveRate, language)} UZS`}/>
         {outcome.cbuUnitRate !== null && outcome.diffVsCbuUzs !== null && outcome.diffVsCbuPct !== null && <>
           <View style={[ui.hairline, {backgroundColor: colors.divider}]}/>
           <Label role="caption" tone="muted">
             {t.calculator.cbuRateNote(quote.currency, formatNumber(outcome.cbuUnitRate, language))}
           </Label>
-          <Row label={t.calculator.cbuCompareLabel}
+          <Row stacked={stacked} label={t.calculator.cbuCompareLabel}
             tone={(direction === 'buyForeign' ? outcome.diffVsCbuUzs <= 0 : outcome.diffVsCbuUzs >= 0) ? 'up' : 'down'}
             value={`${outcome.diffVsCbuUzs > 0 ? '+' : outcome.diffVsCbuUzs < 0 ? '−' : ''}${formatNumber(Math.abs(outcome.diffVsCbuUzs), language)} UZS (${formatPercent(outcome.diffVsCbuPct, language)})`}/>
         </>}
@@ -191,11 +207,13 @@ export function ExchangeCalculatorSheet({quote, comparableQuotes, cbuRate, nowMs
 }
 
 const styles = StyleSheet.create({
-  segmented: {flexDirection: 'row', gap: 4, padding: 4, borderRadius: RADIUS.control},
-  segment: {flex: 1, minHeight: 40, paddingHorizontal: 8, paddingVertical: 4},
+  segmented: {flexDirection: 'row', flexWrap: 'wrap', gap: 4, padding: 4, borderRadius: RADIUS.control},
+  segment: {flexGrow: 1, minHeight: 40, paddingHorizontal: 8, paddingVertical: 6},
   segmentIdle: {backgroundColor: 'transparent'},
   input: {borderWidth: 1, borderRadius: RADIUS.control, paddingHorizontal: 12, paddingVertical: 10, minHeight: 48},
   feeRow: {flexDirection: 'row', gap: SPACING.small},
+  feeStack: {gap: SPACING.small},
   resultBox: {borderRadius: RADIUS.control, padding: SPACING.medium, gap: SPACING.small},
   rowValue: {maxWidth: '58%'},
+  rowStack: {gap: 2},
 });
