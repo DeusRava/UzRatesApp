@@ -1,0 +1,78 @@
+name: iOS Smoke Unsigned IPA
+
+on:
+  push:
+    branches: ['dev/ios-port']
+    paths:
+      - 'ios-smoke/**'
+      - 'scripts/verify-ios-ipa.py'
+      - '.github/workflows/ios-smoke.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ios-smoke-unsigned:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Show Xcode and macOS toolchain versions
+        run: |
+          sw_vers
+          xcodebuild -version
+
+      - name: Ensure XcodeGen is installed
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
+          xcodegen --version
+
+      - name: Generate Xcode project
+        working-directory: ios-smoke
+        run: xcodegen generate
+
+      - name: Build unsigned iOS app (arm64 iphoneos)
+        working-directory: ios-smoke
+        run: |
+          xcodebuild build \
+            -project UzRatesSmoke.xcodeproj \
+            -scheme UzRatesSmoke \
+            -sdk iphoneos \
+            -configuration Release \
+            -derivedDataPath build/DerivedData \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_STYLE=Manual \
+            DEVELOPMENT_TEAM=""
+
+      - name: Package unsigned IPA
+        working-directory: ios-smoke
+        run: |
+          APP_PATH="build/DerivedData/Build/Products/Release-iphoneos/UzRatesSmoke.app"
+          if [ ! -d "$APP_PATH" ]; then
+            echo "Built .app not found at $APP_PATH" >&2
+            exit 1
+          fi
+          rm -rf build/ipa
+          mkdir -p build/ipa/Payload
+          cp -R "$APP_PATH" build/ipa/Payload/
+          (cd build/ipa && zip -qr ../UzRatesSmoke-unsigned.ipa Payload)
+
+      - name: Verify unsigned IPA structure
+        run: python3 scripts/verify-ios-ipa.py ios-smoke/build/UzRatesSmoke-unsigned.ipa
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: UzRatesSmoke-unsigned-ipa
+          path: ios-smoke/build/UzRatesSmoke-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14

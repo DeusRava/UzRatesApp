@@ -9,5 +9,10 @@ android/keystore.properties
 .env*
 *.apk
 *.aab
+*.ipa
+*.mobileprovision
+*.p12
+.tmp-ios-smoke/
+ios-smoke/*.xcodeproj/
 .cxx/
 .kotlin/
