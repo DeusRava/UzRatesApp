@@ -1,0 +1,59 @@
+{
+  "checks": {
+    "cold-start": {
+      "status": "PASS",
+      "cold_activity_total_time_ms": [
+        163,
+        167,
+        157
+      ],
+      "median_ms": 163,
+      "scope": "am start -W TotalTime; not time to fully loaded rates"
+    },
+    "frames-and-sticky-units": {
+      "status": "PASS",
+      "runs": [
+        [
+          "Total frames rendered: 1062",
+          "Janky frames: 1 (0.09%)",
+          "50th percentile: 17ms",
+          "90th percentile: 18ms",
+          "95th percentile: 18ms",
+          "99th percentile: 19ms",
+          "Number High input latency: 1956",
+          "Number Slow UI thread: 0",
+          "Number Slow issue draw commands: 1"
+        ],
+        [
+          "Total frames rendered: 1086",
+          "Janky frames: 0 (0.00%)",
+          "50th percentile: 17ms",
+          "90th percentile: 18ms",
+          "95th percentile: 18ms",
+          "99th percentile: 19ms",
+          "Number High input latency: 2172",
+          "Number Slow UI thread: 0",
+          "Number Slow issue draw commands: 0"
+        ]
+      ],
+      "units_visible_after_scrolling": true,
+      "screenshot": "13-rates-sticky-uzs.png"
+    },
+    "font-200-and-large-amount": {
+      "status": "PASS",
+      "original_scale": "0.9",
+      "test_scale": "2.0",
+      "rates_image": "14-rates-font-200.png",
+      "large_result": "81 358 023 959 135,36 UZS",
+      "converter_image": "15-converter-large-value-font-200.png"
+    }
+  },
+  "restored_font_scale": "0.9",
+  "final_settings": {
+    "wifi_on": "1",
+    "mobile_data": "0",
+    "airplane_mode_on": "0",
+    "font_scale": "0.9"
+  },
+  "navigation_mode": "2"
+}

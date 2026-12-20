@@ -1,0 +1,15 @@
+{
+  "extends": "@react-native/typescript-config",
+  "include": [
+    "App.tsx",
+    "src"
+  ],
+  "compilerOptions": {
+    "types": [
+      "react",
+      "react-native"
+    ],
+    "noUnusedLocals": true,
+    "allowImportingTsExtensions": true
+  }
+}

@@ -1,0 +1,94 @@
+{
+  "cases": [
+    {
+      "name": "above_and_below_with_nominal_normalization",
+      "nowMs": 1797681600000,
+      "savedAt": 1797681600000,
+      "canNotify": true,
+      "rates": [
+        {"code": "USD", "rate": 12100, "nominal": 1, "diff": 100, "date": "19.12.2026", "name": "US Dollar", "nameRu": "Доллар США"},
+        {"code": "IDR", "rate": 6.59, "nominal": 10, "diff": -0.01, "date": "19.12.2026", "name": "Rupiah", "nameRu": "Рупия"}
+      ],
+      "rules": [
+        {"id": "r1", "code": "USD", "type": "above", "threshold": 12050, "enabled": true, "armed": true},
+        {"id": "r2", "code": "IDR", "type": "below", "threshold": 0.66, "enabled": true, "armed": true},
+        {"id": "r3", "code": "USD", "type": "above", "threshold": 10000, "enabled": false, "armed": true}
+      ],
+      "expectedTriggerIds": ["r1", "r2"],
+      "expectedRules": [
+        {"id": "r1", "armed": false, "lastTriggeredDate": "19.12.2026", "runtimeUpdatedAt": 1797681600000},
+        {"id": "r2", "armed": false, "lastTriggeredDate": "19.12.2026", "runtimeUpdatedAt": 1797681600000},
+        {"id": "r3", "armed": true}
+      ]
+    },
+    {
+      "name": "rearm_when_crossing_back_without_trigger",
+      "nowMs": 1797768000000,
+      "savedAt": 1797768000000,
+      "canNotify": true,
+      "rates": [
+        {"code": "USD", "rate": 12000, "nominal": 1, "diff": -100, "date": "20.12.2026", "name": "US Dollar", "nameRu": "Доллар США"},
+        {"code": "IDR", "rate": 6.70, "nominal": 10, "diff": 0.11, "date": "20.12.2026", "name": "Rupiah", "nameRu": "Рупия"}
+      ],
+      "rules": [
+        {"id": "r1", "code": "USD", "type": "above", "threshold": 12050, "enabled": true, "armed": false, "lastTriggeredDate": "19.12.2026", "lastTriggeredAt": 1797681600000, "runtimeUpdatedAt": 1797681600000},
+        {"id": "r2", "code": "IDR", "type": "below", "threshold": 0.66, "enabled": true, "armed": false, "lastTriggeredDate": "19.12.2026", "lastTriggeredAt": 1797681600000, "runtimeUpdatedAt": 1797681600000}
+      ],
+      "expectedTriggerIds": [],
+      "expectedRules": [
+        {"id": "r1", "armed": true, "lastTriggeredDate": "19.12.2026", "runtimeUpdatedAt": 1797768000000},
+        {"id": "r2", "armed": true, "lastTriggeredDate": "19.12.2026", "runtimeUpdatedAt": 1797768000000}
+      ]
+    },
+    {
+      "name": "percent_change_shifts_baseline_on_trigger",
+      "nowMs": 1797681600000,
+      "savedAt": 1797681600000,
+      "canNotify": true,
+      "rates": [
+        {"code": "USD", "rate": 12240, "nominal": 1, "diff": 240, "date": "19.12.2026", "name": "US Dollar", "nameRu": "Доллар США"}
+      ],
+      "rules": [
+        {"id": "p1", "code": "USD", "type": "percentChange", "threshold": 2, "baselineUnitRate": 12000, "enabled": true, "armed": true}
+      ],
+      "expectedTriggerIds": ["p1"],
+      "expectedRules": [
+        {"id": "p1", "armed": true, "baselineUnitRate": 12240, "lastTriggeredDate": "19.12.2026", "runtimeUpdatedAt": 1797681600000}
+      ]
+    },
+    {
+      "name": "permission_denied_does_not_consume_trigger_or_shift_baseline",
+      "nowMs": 1797681600000,
+      "savedAt": 1797681600000,
+      "canNotify": false,
+      "rates": [
+        {"code": "USD", "rate": 12240, "nominal": 1, "diff": 240, "date": "19.12.2026", "name": "US Dollar", "nameRu": "Доллар США"}
+      ],
+      "rules": [
+        {"id": "r1", "code": "USD", "type": "above", "threshold": 12050, "enabled": true, "armed": true},
+        {"id": "p1", "code": "USD", "type": "percentChange", "threshold": 2, "baselineUnitRate": 12000, "enabled": true, "armed": true}
+      ],
+      "expectedTriggerIds": [],
+      "expectedRules": [
+        {"id": "r1", "armed": true},
+        {"id": "p1", "armed": true, "baselineUnitRate": 12000}
+      ]
+    },
+    {
+      "name": "stale_snapshot_never_triggers",
+      "nowMs": 1797681600000,
+      "savedAt": 1797588000000,
+      "canNotify": true,
+      "rates": [
+        {"code": "USD", "rate": 13000, "nominal": 1, "diff": 1000, "date": "19.12.2026", "name": "US Dollar", "nameRu": "Доллар США"}
+      ],
+      "rules": [
+        {"id": "r1", "code": "USD", "type": "above", "threshold": 12050, "enabled": true, "armed": true}
+      ],
+      "expectedTriggerIds": [],
+      "expectedRules": [
+        {"id": "r1", "armed": true}
+      ]
+    }
+  ]
+}
